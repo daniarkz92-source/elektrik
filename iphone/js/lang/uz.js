@@ -2431,6 +2431,12 @@ Object.assign(DICT, {
 "к щиту ПуГВ 1×{0}, {1} м": "shchitga ПуГВ 1×{0}, {1} m",
 "{0} 1×{1}, {2} м": "{0} 1×{1}, {2} m",
 "заземлитель 1×{0}, {1} м": "yerga ulagich 1×{0}, {1} m",
+"Размеров нет": "O‘lcham yo‘q",
+"Нажмите на комнату, площадь которой знаете, и впишите её. По ней посчитаются остальные.": "Maydonini bilgan xonani bosing va uni yozing. Qolganlari shunga qarab hisoblanadi.",
+"Площадь на плане, м²": "Rejadagi maydon, m²",
+"Подбираю масштаб": "Masshtab tanlanmoqda",
+"Если на плане только площади, нажмите «Размеров нет».": "Rejada faqat maydonlar bo‘lsa, «O‘lcham yo‘q» tugmasini bosing.",
+"Сначала впишите площадь одной комнаты": "Avval bitta xonaning maydonini yozing",
 "белорусский рубль": "belarus rubli",
 "копейка": "tiyin",
 });

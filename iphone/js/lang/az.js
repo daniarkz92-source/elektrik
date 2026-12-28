@@ -2431,6 +2431,12 @@ Object.assign(DICT, {
 "к щиту ПуГВ 1×{0}, {1} м": "lövhəyə ПуГВ 1×{0}, {1} m",
 "{0} 1×{1}, {2} м": "{0} 1×{1}, {2} m",
 "заземлитель 1×{0}, {1} м": "torpaqlayıcı 1×{0}, {1} m",
+"Размеров нет": "Ölçü yoxdur",
+"Нажмите на комнату, площадь которой знаете, и впишите её. По ней посчитаются остальные.": "Sahəsini bildiyiniz otağa toxunun və sahəni yazın. Qalanları ona görə hesablanacaq.",
+"Площадь на плане, м²": "Plandakı sahə, m²",
+"Подбираю масштаб": "Miqyas seçilir",
+"Если на плане только площади, нажмите «Размеров нет».": "Planda yalnız sahələr varsa, «Ölçü yoxdur» düyməsini basın.",
+"Сначала впишите площадь одной комнаты": "Əvvəlcə bir otağın sahəsini yazın",
 "белорусский рубль": "Belarus rublu",
 "копейка": "qəpik",
 });
