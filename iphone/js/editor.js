@@ -14,7 +14,7 @@ const Ed = {
     Ed.view();
   },
   close() { Ed.sel = Ed.arm = Ed.drag = null; },
-  shot: () => { const { rooms, opens, pts, floors, gs, ug, lines } = Ed.p; return JSON.stringify({ rooms, opens, pts, floors, gs, ug, lines: lines || null }); },
+  shot: () => { const { rooms, opens, pts, floors, gs, ug, mg, lines } = Ed.p; return JSON.stringify({ rooms, opens, pts, floors, gs, ug, mg: mg || {}, lines: lines || null }); },
   /** Запомнить изменение: история, пересчёт, перерисовка. */
   commit() { Ed.save(); Ed.bar(); Ed.dock(); Ed.draw(); },
   save() {
@@ -33,7 +33,7 @@ const Ed = {
   },
   bar() { hd.innerHTML = head(esc(Ed.p.name || kindT(Ed.p)), '', `<button class="ib" data-a="eundo" aria-label="${tr`Отменить`}" ${Ed.hist.length ? '' : 'disabled'}>${I.undo}</button><button class="ib" data-a="eredo" aria-label="${tr`Вернуть`}" ${Ed.redo.length ? '' : 'disabled'}>${I.redo}</button><button class="ib" data-a="emenu" aria-label="${tr`Ещё`}">${I.gear}</button>`); },
   size() { return [Ed.cv.clientWidth, Ed.cv.clientHeight]; },
-  fit() { const [w, h] = Ed.size(); Ed.V = fitView(Ed.p, Ed.f, w, h, [26, 24, 58, 24]); Ed.draw(); },
+  fit() { const [w, h] = Ed.size(), u = !Obj.rooms(Ed.p, Ed.f).length && Under.of(Ed.p, Ed.f); if (u) { const s = Math.min((w - 40) / (u.w / u.k), (h - 90) / (u.h / u.k)); Ed.V = { s, ox: (w - u.w / u.k * s) / 2 - u.x * s, oy: (h - u.h / u.k * s) / 2 - u.y * s }; return Ed.draw(); } Ed.V = fitView(Ed.p, Ed.f, w, h, [26, 24, 58, 24]); Ed.draw(); },
   over() {
     const p = Ed.p, c = Ed.mode === 'rooms' ? null : calc(p), o = $('#eov'); if (!o) return; const a = Ed.arm, many = p.floors.length > 1 || p.kind === 'house';
     const pill = !a ? '' : a.k === 'pt' ? tr`Ставлю: ${lower(PT[a.type].s)}. Нажмите на план` : a.k === 'open' ? (a.kind === 'win' ? tr`Нажмите на стену: окно` : a.kind === 'pass' ? tr`Нажмите на стену: проём` : tr`Нажмите на стену: дверь`) : a.k === 'draw' ? tr`Проведите по диагонали комнаты` : tr`Нажмите на светильники`;
@@ -45,7 +45,7 @@ const Ed = {
   draw() {
     if (!Ed.cv || !Ed.cv.isConnected) return; if (!Ed.V) return Ed.fit();
     const [g, w, h] = setupCanvas(Ed.cv), p = Ed.p, V = Ed.V, L = pal(), m = Ed.mode, c = m === 'rooms' ? null : Ed.drag ? Calc.memo.get(p.id)?.c || calc(p) : calc(p), ob = Ed.obj();
-    Ed.lay = drawPlan(g, w, h, p, Ed.f, V, { pal: L, calc: c, mode: m, wires: m === 'wires', nums: m === 'wires' && V.s > 26, group: m === 'wires' ? Ed.group : null, sel: Ed.sel, names: !(Ed.arm && Ed.arm.k === 'link'), k: clamp(V.s / 46, 0.62, 1.15) * (m === 'wires' ? .92 : 1) });
+    Ed.lay = drawPlan(g, w, h, p, Ed.f, V, { pal: L, calc: c, mode: m, under: true, wires: m === 'wires', nums: m === 'wires' && V.s > 26, group: m === 'wires' ? Ed.group : null, sel: Ed.sel, names: !(Ed.arm && Ed.arm.k === 'link'), k: clamp(V.s / 46, 0.62, 1.15) * (m === 'wires' ? .92 : 1) });
     if (m === 'rooms') Ed.drawRoomTools(g, V, L);
     if (ob && ob.k === 'pt' && m === 'pts' && !Ed.arm) Ed.drawPtDims(g, ob.o, V, L);
     if (Ed.arm && Ed.arm.k === 'link') { const K = c.links.get(Ed.arm.sw) || [], on = K[Ed.arm.gang] || []; for (const e of Ed.lay) if (isLamp(e.pt)) { g.beginPath(); g.arc(e.cx, e.cy, 15, 0, 7); g.lineWidth = 2.5; g.setLineDash(on.includes(e.pt.id) ? [] : [4, 4]); g.strokeStyle = on.includes(e.pt.id) ? '#E0A100' : L.mut; g.stroke(); g.setLineDash([]); } }

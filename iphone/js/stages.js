@@ -5,7 +5,16 @@
 const CLS = { rough: tr`Черновые`, panel: tr`Щит`, finish: tr`Чистовые` };
 const ROUGH = /^(w_box_|w_chase_|w_hole|w_cable|w_jbox|c_|m_g\d|m_clip|m_box|m_jbox|m_wago|m_gips)/, BOARD = /^(w_panel|w_br\d|w_rcd|w_relay|w_ctl|w_meter|w_lowp|b_|r_|d_|k_|x_)/;
 /** Вид строки сметы. Свои строки мастера различаем по названию. */
-const clsOf = x => x.extra ? (/демонт|штроб|кабел|развод|черн|разметк|гофр|бөлшект|demont|shtrob|kabel|gofr|sökül|ştrob|qofr|ապամոնտաժ|ակոս|մալուխ|գոֆր/i.test(x.t) ? 'rough' : /щит|автомат|узо|счётчик|счетчик|қалқан|калкан|есептегіш|эсептегич|shchit|avtomat|uzo|hisoblagich|lövhə|sayğac|վահանակ|ավտոմատ|ՊԱՍ|հաշվիչ/i.test(x.t) ? 'panel' : 'finish') : ROUGH.test(x.id) ? 'rough' : BOARD.test(x.id) ? 'panel' : 'finish';
+const clsOf = x => x.c === 'rough' ? 'rough' : x.c === 'finish' ? (BOARD.test(x.id) ? 'panel' : 'finish') : x.extra ? (/демонт|дэмант|штраб|штроб|кабел|кабэл|развод|развяд|чарн|черн|разметк|гофр|бөлшект|demont|shtrob|kabel|gofr|sökül|ştrob|qofr|ապամոնտաժ|ակոս|մալուխ|գոֆր/i.test(x.t) ? 'rough' : /щит|шчыт|аўтамат|пза|лічыльн|автомат|узо|счётчик|счетчик|қалқан|калкан|есептегіш|эсептегич|shchit|avtomat|uzo|hisoblagich|lövhə|sayğac|վահանակ|ավտոմատ|ՊԱՍ|հաշվիչ/i.test(x.t) ? 'panel' : 'finish') : ROUGH.test(x.id) ? 'rough' : BOARD.test(x.id) ? 'panel' : 'finish';
+
+// Два этапа монтажа, как их считает мастер: щит собирают в чистовом
+const TWO = { rough: tr`Черновой монтаж`, finish: tr`Чистовой монтаж` };
+/** Этап строки сметы: черновой или чистовой. */
+const twoOf = x => clsOf(x) === 'rough' ? 'rough' : 'finish';
+/** Строки по этапам: [ключ, название, строки]; пустые этапы не показываем. */
+const twoList = l => Object.entries(TWO).map(([k, t]) => [k, t, l.filter(x => twoOf(x) === k)]).filter(x => x[2].length);
+/** Сколько стоит каждый этап: работа со скидкой и материалы, если они в смете. Вместе ровно столько, сколько вся смета. */
+function twoSum(p, e) { const r = coin(clsSum(p, e, 'rough')); return { rough: r, finish: coin(e.total - r) }; }
 
 const TODO = {
   start: [tr`Точки и смета согласованы`, tr`Договор подписан`], buy: [tr`Кабель и подрозетники куплены`, tr`Щит и автоматы куплены`],

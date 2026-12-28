@@ -15,8 +15,11 @@ function sizeGroups(p, groups) {
     g.ph = p.set.ph === 3 && g.pts.some(t => PT[t.type].ph3) ? 3 : 1; g.posts = sum(g.pts.filter(isSock), Obj.posts);
     const amps = t => { const kw = Obj.kw(t) * (PT[t.type].k || 1), c = COS[t.type] || 1; return El.ib(kw, g.ph, c); };
     g.kw = sum(load, Obj.kw); g.ibd = sum(load, amps);
+    // что могут включить сразу: оценка или число, которое вписал мастер
+    g.est0 = g.kind === 'sock' ? rnd(El.sockLoad(g.posts, uniq(g.pts.filter(isSock).map(t => t.room)).filter(id => (Obj.room(p, id) || {}).type === 'room').length) + sum(load, t => Obj.kw(t) * (PT[t.type].k || 1)), 0.01) : rnd(g.kw, 0.01);
+    g.may = g.kind === 'sock' && o.kw > 0 ? +o.kw : g.est0;
     // розетки: сколько включат, неизвестно, поэтому линию считаем на полный ток автомата
-    g.kwc = g.kind === 'sock' ? (g.posts ? (g.kit ? 1.1 : 1) : 0) + g.kw : sum(load, t => Obj.kw(t) * (PT[t.type].k || 1));
+    g.kwc = g.kind === 'sock' && o.kw > 0 ? +o.kw : g.kind === 'sock' ? Math.min(g.may, (g.posts ? g.kit ? 1.1 : 1 : 0) * (1 + (g.from ? [...g.from].filter(k => /^[SKWO]:/.test(k)).length : 0)) + g.kw) : sum(load, t => Obj.kw(t) * (PT[t.type].k || 1));
     const min = g.kind === 'light' ? 1.5 : g.kind === 'sock' ? 2.5 : Math.max(...g.pts.map(t => PT[t.type].min || 2.5));
     let In = g.kind === 'sock' ? 16 : Math.max(PAIR[min], El.breaker(g.ibd) || 100);
     if (o.in) In = o.in;
@@ -24,7 +27,7 @@ function sizeGroups(p, groups) {
     g.ib = g.kind === 'sock' ? In : g.ibd; g.lim = El.dropMax(g.kind);
     g.ibv = g.kind === 'sock' ? 10 : g.ibd; // потеря напряжения на розетках: прибор 2,2 кВт на самой дальней
     if (o.s) s = o.s; else while (El.drop(g.ibv, g.far || 0, s, g.ph) > g.lim && s < 16) s = nextS(s);
-    g.in = In; g.s = s; g.min = min; g.n = g.ph === 3 ? 5 : 3; g.ch = o.ch || 'C'; g.up = !o.s && s > g.s0; g.man = !!(o.s || o.in || o.ch || o.rcd != null || o.phase || o.lay);
+    g.in = In; g.s = s; g.min = min; g.n = g.ph === 3 ? 5 : 3; g.ch = o.ch || 'C'; g.up = !o.s && s > g.s0; g.man = !!(o.s || o.in || o.ch || o.rcd != null || o.phase || o.lay || o.kw);
     g.iz = El.iz(s, g.lay); g.drop = El.drop(g.ibv, g.far || 0, s, g.ph); g.mark = tr`ВВГнг(А)-LS ${cabTxt(g.n, s)}`; g.cab = cabKey(g.n, s);
     g.need = g.kind !== 'light' || /:o$/.test(g.key) || !!p.set.lightRcd; g.rcd = o.rcd != null ? o.rcd : g.need;
     g.leak = El.leak((g.kind === 'sock' ? g.kwc * 1000 / U : g.ibd * 0.7), g.len || 0); g.phase = g.ph === 3 ? 'ABC' : o.phase || '';
@@ -136,8 +139,9 @@ const RULES = [
   ['min', tr`Сечение не меньше нормы`, () => ref('min'), (p, c) => c.groups.filter(g => g.s < g.min).map(g => ({ s: 'warn', t: tr`Гр. ${g.no}: кабель ${cabTxt(g.n, g.s)} тонковат`, d: tr`Для этой линии нужно не меньше ${num(g.min)} мм².`, go: { g: g.key }, fix: [tr`Подобрать заново`, 'auto', g.key] }))],
   ['drop', tr`Напряжение на концах линий в норме`, tr`ГОСТ Р 50571.5.52, табл. G.52.1`, (p, c) => c.groups.filter(g => g.drop > g.lim + 0.005).map(g => ({ s: 'warn', t: tr`Гр. ${g.no}: теряется ${num1(g.drop)} % напряжения`, d: tr`Линия ${Math.round(g.far)} м. Допустимо ${g.lim} %. Возьмите сечение больше или разделите группу.`, go: { g: g.key } }))],
   ['trip', tr`Автомат отключит замыкание в конце линии`, () => ref('trip'), (p, c) => c.groups.filter(g => g.far > El.lenTrip(g.in, g.s, g.ch) && !g.rcd).map(g => ({ s: 'warn', t: tr`Гр. ${g.no}: длинная линия, ${Math.round(g.far)} м`, d: tr`При замыкании в конце линии автомат ${g.ch}${g.in} может отключиться не сразу. Поставьте характеристику B или кабель толще.`, go: { g: g.key } }))],
-  ['posts', tr`На одной линии не больше 10 розеток`, tr`правило монтажа`, (p, c) => c.groups.filter(g => g.posts > 10).map(g => ({ s: 'warn', t: tr`Гр. ${g.no}: розеток ${g.posts}`, d: tr`Удобнее и надёжнее держать до 10 розеток на линии. Программа сама новых линий не добавляет: разделите эту на две, если хотите.`, go: { g: g.key }, fix: [tr`Разделить на две линии`, 'split', g.key] }))],
-  ['kit2', tr`Розетки кухни на двух линиях`, tr`правило монтажа`, (p, c) => c.groups.filter(g => g.kit && g.posts > 6 && g.posts <= 10).map(g => ({ s: 'info', t: tr`Гр. ${g.no}: в кухне ${g.posts} розеток на одной линии`, d: tr`Чайник и микроволновка вместе уже близки к пределу одной линии. Удобнее развести розетки кухни на две.`, go: { g: g.key }, fix: [tr`Разделить на две линии`, 'split', g.key] }))],
+  ['sload', tr`Розеточным линиям хватает автомата`, '', (p, c) => c.groups.filter(g => g.kind === 'sock' && g.may > SOCK_MAX + 0.05).map(g => ({ s: 'warn', t: tr`Гр. ${g.no}: на розетках до ${num1(g.may)} кВт`, d: tr`Линия с автоматом 16 А держит ${num1(SOCK_MAX)} кВт. Если включить всё сразу, автомат отключится. Разделите группу или впишите в ней свою нагрузку.`, go: { g: g.key }, ...(canSplit(p, g) ? { fix: [tr`Разделить группу`, 'split', g.key] } : {}) }))],
+  ['posts', tr`На одной линии не больше 10 розеток`, tr`правило монтажа`, (p, c) => c.groups.filter(g => g.posts > 10 && g.may <= SOCK_MAX + 0.05).map(g => ({ s: 'info', t: tr`Гр. ${g.no}: розеток ${g.posts}`, d: tr`Подсказка: обычно держат до 10 розеток на линии. По нагрузке линия проходит, решайте сами.`, go: { g: g.key }, ...(canSplit(p, g) ? { fix: [tr`Разделить на две линии`, 'split', g.key] } : {}) }))],
+  ['kit2', tr`Розетки кухни на двух линиях`, tr`правило монтажа`, (p, c) => c.groups.filter(g => g.kit && g.posts > 6 && g.posts <= 10 && g.may <= SOCK_MAX + 0.05).map(g => ({ s: 'info', t: tr`Гр. ${g.no}: в кухне ${g.posts} розеток на одной линии`, d: tr`Чайник и микроволновка вместе уже близки к пределу одной линии. Удобнее развести розетки кухни на две.`, go: { g: g.key }, ...(canSplit(p, g) ? { fix: [tr`Разделить на две линии`, 'split', g.key] } : {}) }))],
   ['rcd', tr`Розетки и влажные комнаты под УЗО 30 мА`, () => ref('rcd'), (p, c) => c.groups.filter(g => !g.rcd && (g.kind === 'sock' || g.pts.some(t => PT[t.type].wet))).map(g => ({ s: NR.soft ? 'warn' : 'bad', t: tr`Гр. ${g.no}: нет УЗО`, d: tr`Линии розеток, ванной и улицы защищают УЗО на 30 мА: оно спасает человека при ударе током.`, go: { g: g.key }, fix: [tr`Поставить под УЗО`, 'rcd', g.key] }))],
   ['leak', tr`УЗО не будут срабатывать зря`, () => ref('leak'), (p, c) => c.panel.rcds.filter(r => r.leak > (r.list.length > 1 ? 10.05 : 15)).map(r => ({ s: 'warn', t: tr`${r.name}: своя утечка ${num1(r.leak)} мА`, d: tr`Собственная утечка линий должна быть не больше трети от 30 мА. Перенесите часть групп под другое УЗО.`, go: { panel: 1 } }))],
   ['main', tr`Ввода хватает на всю нагрузку`, tr`СП 256.1325800.2016, табл. 7.2`, (p, c) => c.panel.calc <= p.set.kw + 0.05 ? [] : [{ s: 'warn', t: tr`Нагрузка ${num1(c.panel.calc)} кВт, выделено ${num1(p.set.kw)} кВт`, d: tr`Вводной автомат ${c.panel.main} А защитит сеть, но если включить всё сразу, он отключится. Помогут реле приоритета или заявка на большую мощность.`, go: { panel: 1 } }]],
@@ -147,6 +151,8 @@ const RULES = [
   ['free', tr`Все точки стоят в комнатах`, '', (p, c) => { const l = p.pts.filter(t => !t.room); return l.length ? [{ s: 'info', t: tr`${cnt(l.length, tr`точка`, 'точки', 'точек')} вне комнат`, d: tr`Передвиньте их в комнату, чтобы метраж посчитался верно.`, go: { pt: l[0].id } }] : []; }],
   ['over', tr`Комнаты не наложены друг на друга`, '', (p, c) => { for (const a of p.rooms) for (const b of p.rooms) if (a !== b && a.f === b.f && p.rooms.indexOf(a) < p.rooms.indexOf(b) && Geo.overlap(a.pts, b.pts)) return [{ s: 'warn', t: tr`${a.t} и ${lower(b.t)} наложены`, d: tr`Раздвиньте комнаты на плане, иначе площадь и трассы посчитаются неверно.`, go: { room: b.id } }]; return []; }],
 ];
+/** Можно ли разделить группу кнопкой: она объединённая или это розетки комнат. */
+const canSplit = (p, g) => Lines.parts(p, g.key).length > 0 || /^[SK]:/.test(g.key) && g.posts > 1 && g.pts.some(t => t.room);
 /** Сколько розеток положено комнате по нормам страны. */
 const sockNeed = r => El.sockMin(r.type, Geo.area(r.pts), Geo.per(r.pts));
 /** Самое дальнее от розеток место комнаты, м. */
@@ -208,9 +214,9 @@ function makeCounts(p, c) {
 /** Смета объекта. prices — Map id → { t, u, p, cat }. «b_1|C16» — прибор с номиналом: цена у него по полюсам и марке. */
 function makeEstimate(p, c, prices) {
   const known = id => { const [b, tag] = id.split('|'), br = p.set.brand, x = br && prices.get(`${b}:${br}`) || prices.get(b); return x ? { ...x, pid: x.id, t: x.t + (tag ? (/^[A-D]\d/.test(tag) ? ' ' : ', ') + tag + (b[0] === 'd' ? `, ${tr`30 мА`}` : '') : '') + (x.brand ? ', ' + BRANDS[x.brand][0] : '') } : { t: id, pid: id, u: tr`шт`, p: 0, cat: 'panel' }; };
-  const E = p.est, line = kind => ([id, q]) => { const x = known(id), qq = E.q[id] != null ? E.q[id] : rnd(q, 0.1), pr = E.p[id] != null ? E.p[id] : x.p; return { id, pid: x.pid, kind, cat: x.cat, t: x.t, u: x.u, q: qq, q0: rnd(q, 0.1), p: pr, p0: x.p, s: E.off[id] ? 0 : coin(qq * pr), off: !!E.off[id] }; };
+  const E = p.est, line = kind => ([id, q]) => { const x = known(id), qq = E.q[id] != null ? E.q[id] : rnd(q, 0.1), pr = E.p[id] != null ? E.p[id] : x.p; return { id, pid: x.pid, kind, cat: x.cat, t: x.t, u: x.u, q: qq, q0: rnd(q, 0.1), p: pr, p0: x.p, s: E.off[id] ? 0 : coin(qq * pr), off: !!E.off[id], c: E.c?.[id] }; };
   const ord = [...prices.keys()], tagN = id => { const m = /\|\D*(\d+)/.exec(id); return m ? +m[1] : 0; }, srt = l => l.sort((a, b) => ord.indexOf(a.pid) - ord.indexOf(b.pid) || tagN(a.id) - tagN(b.id));
-  const ex = k => E.extra.filter(x => x.kind === k).map(x => ({ id: x.id, kind: k, t: x.t, u: x.u || tr`шт`, q: x.q, q0: x.q, p: x.p, p0: x.p, s: coin(x.q * x.p), extra: true, cat: k === 'work' ? 'work' : 'dev' }));
+  const ex = k => E.extra.filter(x => x.kind === k).map(x => ({ id: x.id, kind: k, t: x.t, u: x.u || tr`шт`, q: x.q, q0: x.q, p: x.p, p0: x.p, s: coin(x.q * x.p), extra: true, c: x.c, cat: k === 'work' ? 'work' : 'dev' }));
   const work = srt([...c.cnt.W].map(line('work'))).concat(ex('work')), mat = srt([...c.cnt.M].map(line('mat'))).concat(ex('mat'));
   const sw = sum(work, x => x.s), sm = sum(mat, x => x.s), disc = coin(sw * (E.disc || 0) / 100);
   return { work, mat, sw, sm, disc, total: sw - disc + (E.mat ? sm : 0), paid: sum(p.pays, x => x.sum) };

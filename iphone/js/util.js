@@ -24,8 +24,8 @@ const parseNum = s => { const v = parseFloat(String(s ?? '').replace(/[\s\u00a0\
 const numTxt = v => v || v === 0 ? String(+(+v).toFixed(3)).replace('.', ',') : '';
 /** Размер из поля: «3,2» — метры, «320» (больше 40) — сантиметры. */
 const parseLen = t => { let v = parseNum(t); if (v == null) return null; if (v > 40) v /= 100; return rnd(v, 0.001); };
-/** Русское склонение: plural(5, 'точка', 'точки', 'точек'). */
-const plural = (n, a, b, c) => { if (LANG !== 'ru') return a; const k = Math.abs(n) % 100, d = k % 10; return k > 10 && k < 20 ? c : d === 1 ? a : d > 1 && d < 5 ? b : c; };
+/** Русское и белорусское склонение: plural(5, 'точка', 'точки', 'точек'). */
+const plural = (n, a, b, c) => { if (LANG !== 'ru' && LANG !== 'be') return a; const k = Math.abs(n) % 100, d = k % 10; const w = k > 10 && k < 20 ? c : d === 1 ? a : d > 1 && d < 5 ? b : c; return LANG === 'be' && w !== a ? DICT['#pl'][w] ?? w : w; };
 const cnt = (n, a, b, c) => nf0.format(n) + ' ' + plural(n, a, b, c);
 
 // ---------- перспектива: снимок стены ↔ стена в метрах ----------

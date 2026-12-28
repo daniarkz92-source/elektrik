@@ -171,7 +171,7 @@ function drawWallDims(g, r, V, pal, col = pal.dim) { r.pts.forEach((_, i) => { c
 /** Весь план. o: pal, calc, mode ('rooms' | 'pts' | 'wires' | 'view'), k — размер знаков, sel, group, nums, names. */
 function drawPlan(g, w, h, p, f, V, o = {}) {
   const pal = o.pal || PAL.light, k = o.k || 1, c = o.calc; if (!o.nobg) { g.fillStyle = o.bg || pal.bg; g.fillRect(0, 0, w, h); if (!o.nogrid) drawGrid(g, V, w, h, pal); }
-  drawRooms(g, p, f, V, pal, { sel: o.sel }); for (const t of p.pts) if (t.f === f && ptCat(t) === 'mark') drawMark(g, p, t, V, pal, o.sel === t.id); drawOpens(g, p, f, V, pal, { sel: o.sel });
+  drawRooms(g, p, f, V, pal, { sel: o.sel }); if (o.under) Under.draw(g, p, f, V, pal.dark); for (const t of p.pts) if (t.f === f && ptCat(t) === 'mark') drawMark(g, p, t, V, pal, o.sel === t.id); drawOpens(g, p, f, V, pal, { sel: o.sel });
   const lay = layoutPts(p, f, V, k), names = () => { if (o.names !== false) drawNames(g, p, f, V, pal, o.mode === 'rooms' ? [] : lay, { size: o.nameSize }); };
   if (o.mode === 'rooms' || o.nopts) { names(); return lay; }
   if (c && o.wires) drawWires(g, p, f, V, c, pal, { group: o.group, lw: o.lw, k });

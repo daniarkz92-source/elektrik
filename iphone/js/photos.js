@@ -16,6 +16,8 @@ function picView(M) { const V = [], Z = []; for (let i = 0; i <= 12; i++) for (c
 
 // ---------- хранение снимков ----------
 // Снимок сначала ложится на устройство (работает без интернета), потом уходит в аккаунт Claude: тогда он виден и на других устройствах.
+/** Все картинки объекта: фото проводки и листы под планом. */
+const picAll = p => [...(p.photos || []), ...(p.unders || [])];
 const Pics = {
   as: null, db: null, mem: new Map(), urls: new Map(), busy: false,
   idb() { return Pics.db || (Pics.db = new Promise((ok, no) => { const q = indexedDB.open('elektrik', 1); q.onupgradeneeded = () => q.result.createObjectStore('pics'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); })); },
@@ -31,7 +33,7 @@ const Pics = {
   /** Отправить в аккаунт снимки, которых там ещё нет. */
   async sync() {
     if (!Pics.as || Pics.busy) return; Pics.busy = true;
-    try { for (const p of S.projects) for (const ph of p.photos || []) { if (ph.a) continue; const b = await Pics.local(ph.id); if (!b) continue; const r = await Pics.as.upload(b); ph.a = r.id; touch(p); } }
+    try { for (const p of S.projects) for (const ph of picAll(p)) { if (ph.a) continue; const b = await Pics.local(ph.id); if (!b) continue; const r = await Pics.as.upload(b); ph.a = r.id; touch(p); } }
     catch (e) { if (e && e.code && e.code !== 'unavailable') toast(e.code === 'quota_exceeded' ? tr`Место для фото закончилось: снимки остались на этом устройстве` : tr`Фото остались на этом устройстве`); }
     Pics.busy = false;
   },
@@ -43,8 +45,8 @@ const Pics = {
     const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .84)); return blob && { blob, w: c.width, h: c.height };
   },
   /** Снимки для файла копии и обратно. */
-  async pack() { const o = {}; for (const p of S.projects) for (const ph of p.photos || []) { const b = await Pics.blob(ph); if (b) o[ph.id] = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); }); } return o; },
-  async unpack(o) { let have = null; try { have = Pics.as && new Set((await Pics.as.list()).assets.map(x => x.id)); } catch (e) { } for (const p of S.projects) for (const ph of p.photos || []) { const d = o[ph.id]; if (typeof d !== 'string' || !d.startsWith('data:image/')) continue; if (!await Pics.local(ph.id)) { const s = atob(d.split(',')[1]), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); await Pics.keep(ph.id, new Blob([a], { type: 'image/jpeg' })); } if (have && ph.a && !have.has(ph.a)) delete ph.a; } Pics.sync(); },
+  async pack() { const o = {}; for (const p of S.projects) for (const ph of picAll(p)) { const b = await Pics.blob(ph); if (b) o[ph.id] = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); }); } return o; },
+  async unpack(o) { let have = null; try { have = Pics.as && new Set((await Pics.as.list()).assets.map(x => x.id)); } catch (e) { } for (const p of S.projects) for (const ph of picAll(p)) { const d = o[ph.id]; if (typeof d !== 'string' || !d.startsWith('data:image/')) continue; if (!await Pics.local(ph.id)) { const s = atob(d.split(',')[1]), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); await Pics.keep(ph.id, new Blob([a], { type: 'image/jpeg' })); } if (have && ph.a && !have.has(ph.a)) delete ph.a; } Pics.sync(); },
 };
 addEventListener('online', () => Pics.sync());
 
@@ -66,7 +68,8 @@ function pickPics(to, cam) { if (cam && Host?.shoot && !Host.nocam) return Host.
 let shotBusy = false;
 async function hostShot() {
   const s = !shotBusy && Host.shot(); if (!s) return; shotBusy = true; const p = proj(s.about.p);
-  if (p) { if (cur()?.id !== p.id || !['photos', 'elev'].includes(cur().t)) { tab = 'obj'; stack = [{ t: 'obj', id: p.id }, { t: 'photos', id: p.id }]; render(); } picTo = s.about.to; try { const r = await fetch(s.url); await takePics([new File([await r.blob()], 'foto.jpg', { type: 'image/jpeg', lastModified: s.at })]); } catch (e) { toast(tr`Не удалось прочитать снимок`); } }
+  if (p && s.about.to?.scan) { if (cur()?.id !== p.id || cur().t !== 'scan') { tab = 'obj'; stack = [{ t: 'obj', id: p.id }, { t: 'scan', id: p.id }]; render(); } try { const r = await fetch(s.url); await scFile(new File([await r.blob()], 'plan.jpg', { type: 'image/jpeg' })); } catch (e) { toast(tr`Не удалось прочитать снимок`); } } // лист с планом: сразу к рамке
+  else if (p) { if (cur()?.id !== p.id || !['photos', 'elev'].includes(cur().t)) { tab = 'obj'; stack = [{ t: 'obj', id: p.id }, { t: 'photos', id: p.id }]; render(); } picTo = s.about.to; try { const r = await fetch(s.url); await takePics([new File([await r.blob()], 'foto.jpg', { type: 'image/jpeg', lastModified: s.at })]); } catch (e) { toast(tr`Не удалось прочитать снимок`); } }
   Host.shotDone(); shotBusy = false;
 }
 async function takePics(files) {

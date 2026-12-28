@@ -67,7 +67,7 @@ const themeBtn = () => `<button class="ib" data-a="theme" aria-label="${isDark()
 let paints = []; // рисование холстов после вставки разметки
 const paint = f => paints.push(f);
 function render() {
-  applyTheme(); paints = []; const s = cur(); document.body.classList.toggle('planmode', !!s && s.t === 'plan'); document.body.classList.toggle('hashero', !!s && s.t === 'obj');
+  applyTheme(); paints = []; const s = cur(); document.body.classList.toggle('planmode', !!s && (s.t === 'plan' || s.t === 'marks' || s.t === 'scan' && !!s.k && s.k !== 'page')); document.body.classList.toggle('hashero', !!s && s.t === 'obj');
   if (s && s.id && !proj(s.id)) { stack.pop(); return render(); }
   if (s) VIEWS[s.t](s); else VIEWS['tab_' + tab]();
   tb.innerHTML = [['obj', tr`Объекты`, I.home], ['sch', tr`Схемы`, I.sch], ['calc', tr`Расчёты`, I.calc], ['price', tr`Цены`, I.tag]].map(([k, t, ic]) => `<button data-a="tab" data-k="${k}" class="${tab === k ? 'on' : ''}"${tab === k ? ' aria-current="page"' : ''}>${ic}${t}</button>`).join('');
@@ -89,7 +89,8 @@ function sheet(html, on, opt = {}) {
   $('.toast')?.remove();
   const m = document.createElement('div'), was = document.activeElement; m.className = 'mask'; m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`; const box = m.firstChild;
   m.close = () => { if (!m.isConnected) return; m.remove(); if (!$('.mask')) document.body.style.overflow = ''; opt.closed?.(); was?.focus?.({ preventScroll: true }); };
-  m.addEventListener('click', e => { if (e.target === m) return m.close(); const b = e.target.closest('[data-s]'); if (!b || b.disabled || b.tagName === 'INPUT') return; e.stopPropagation(); if (b.dataset.s === 'x' || !on) return m.close(); on(b.dataset.s, m.close, box, b); });
+  let own = false; m.addEventListener('pointerdown', e => { own = e.target === m; }); // касание, которое открыло лист, не должно его же и закрыть
+  m.addEventListener('click', e => { if (e.target === m) return own && m.close(); const b = e.target.closest('[data-s]'); if (!b || b.disabled || b.tagName === 'INPUT') return; e.stopPropagation(); if (b.dataset.s === 'x' || !on) return m.close(); on(b.dataset.s, m.close, box, b); });
   document.body.append(m); document.body.style.overflow = 'hidden'; box.focus({ preventScroll: true }); opt.open?.(box, m.close); return m;
 }
 const shHead = (t, sub = '') => `<div class="hd"><div class="f1"><h3>${t}</h3>${sub ? `<p class="sm" style="margin-top:3px">${sub}</p>` : ''}</div><button class="ib" data-s="x" aria-label="${tr`Закрыть`}">${I.x}</button></div>`;
@@ -142,25 +143,25 @@ Object.assign(A, {
   newObj: () => newObject(),
   objMore: b => { const p = proj(b.dataset.id); sheet(`${shHead(esc(p.name || kindT(p)))}${Object.entries(FOLD).filter(([k]) => k !== p.status).map(([k, [t]]) => `<button class="btn" data-s="mv:${k}">${tr`Перенести в «${t}»`}</button>`).join('')}<button class="btn" data-s="copy">${I.copy}${tr`Сделать копию`}</button><button class="btn r" data-s="del">${I.del}${tr`Удалить объект`}</button>`, (k, close) => {
     close(); if (k.startsWith('mv:')) { p.status = k.slice(3); touch(p); render(); toast(tr`Перенесено`); }
-    if (k === 'copy') { const q = Obj.fix(clone(p)); q.id = uid(); q.name = (p.name || kindT(p)) + `, ${tr`копия`}`; q.demo = false; q.created = q.updated = Date.now(); q.pays = []; q.photos = []; for (const s of q.stages) { s.id = uid(); s.st = ''; for (const y of s.todo) y.on = false; } S.projects.push(q); folder = q.status; save(); stack = []; render(); toast(tr`Копия создана`); }
-    if (k === 'del') ask(tr`Удалить объект?`, tr`«${esc(p.name || kindT(p))}» удалится вместе с планом, сметой${p.photos.length ? ` ${tr`и фото`}` : ''}. Вернуть его не получится.`, tr`Удалить`, () => { p.photos.forEach(Pics.drop); S.projects = S.projects.filter(x => x !== p); S.gone[p.id] = Date.now(); Calc.memo.delete(p.id); save(); stack = []; render(); }, true);
+    if (k === 'copy') { const q = Obj.fix(clone(p)); q.id = uid(); q.name = (p.name || kindT(p)) + `, ${tr`копия`}`; q.demo = false; q.created = q.updated = Date.now(); q.pays = []; q.photos = []; q.unders = []; for (const s of q.stages) { s.id = uid(); s.st = ''; for (const y of s.todo) y.on = false; } S.projects.push(q); folder = q.status; save(); stack = []; render(); toast(tr`Копия создана`); }
+    if (k === 'del') ask(tr`Удалить объект?`, tr`«${esc(p.name || kindT(p))}» удалится вместе с планом, сметой${p.photos.length ? ` ${tr`и фото`}` : ''}. Вернуть его не получится.`, tr`Удалить`, () => { [...p.photos, ...p.unders].forEach(Pics.drop); S.projects = S.projects.filter(x => x !== p); S.gone[p.id] = Date.now(); Calc.memo.delete(p.id); save(); stack = []; render(); }, true);
   }); },
 });
 
 /** Новый объект: с пустого плана или с готовой планировки. */
 function newObject() {
   const f = { kind: 'flat', tpl: 'f2', wall: 'concrete', stove: 'el', ph: 1, kw: 11 };
-  const T = { flat: [['f0', tr`Студия`], ['f1', tr`1 комната`], ['f2', tr`2 комнаты`], ['f3', tr`3 комнаты`], ['', tr`Пустой план`]], house: [['h1', tr`1 этаж`], ['h2', tr`2 этажа`], ['', tr`Пустой план`]] }, area = k => k ? tr`${Math.round(Obj.area(Demo.make(k)))} м²` : tr`начерчу сам`;
+  const PIC = ['pic', tr`С картинки`], T = { flat: [['f0', tr`Студия`], ['f1', tr`1 комната`], ['f2', tr`2 комнаты`], ['f3', tr`3 комнаты`], PIC, ['', tr`Пустой план`]], house: [['h1', tr`1 этаж`], ['h2', tr`2 этажа`], PIC, ['', tr`Пустой план`]] }, area = k => k === 'pic' ? tr`PDF, фото` : k ? tr`${Math.round(Obj.area(Demo.make(k)))} м²` : tr`начерчу сам`;
   const body = () => `${shHead(tr`Новый объект`)}
     <label class="fld">${tr`Название или адрес`}<input class="in" id="nName" autocomplete="off" placeholder="${tr`Например: Кабанбай батыра 46, кв. 12`}" value="${esc(f.name || '')}"></label>
     ${seg('kind', [['flat', tr`Квартира`], ['house', tr`Дом`]], f.kind, 'data-s')}
-    <div class="col" style="gap:6px"><span class="sm b">${tr`С чего начать`}</span><div class="g3">${T[f.kind].map(([k, t]) => `<button class="item ${f.tpl === k ? 'on' : ''}" style="width:auto" data-s="tpl" data-k="${k}"><canvas data-tpl="${k}" style="width:74px;height:54px"></canvas>${t}<span class="sm" style="font-size:12px;font-weight:600">${area(k)}</span></button>`).join('')}</div></div>
+    <div class="col" style="gap:6px"><span class="sm b">${tr`С чего начать`}</span><div class="g3">${T[f.kind].map(([k, t]) => `<button class="item ${f.tpl === k ? 'on' : ''}" style="width:auto" data-s="tpl" data-k="${k}">${k === 'pic' ? `<span class="tpic">${I.pic}</span>` : `<canvas data-tpl="${k}" style="width:74px;height:54px"></canvas>`}${t}<span class="sm" style="font-size:12px;font-weight:600">${area(k)}</span></button>`).join('')}</div></div>
     <div class="col" style="gap:6px"><span class="sm b">${tr`Стены`}</span><div class="chips">${Object.entries(WALLS).map(([k, w]) => `<button class="chip ${f.wall === k ? 'on' : ''}" data-s="wall" data-k="${k}">${w.t}</button>`).join('')}</div></div>
     <div class="g2"><div class="col" style="gap:6px"><span class="sm b">${tr`Плита`}</span>${seg('stove', [['el', tr`Электро`], ['gas', tr`Газ`]], f.stove, 'data-s')}</div><div class="col" style="gap:6px"><span class="sm b">${tr`Сеть`}</span>${seg('ph', [[1, tr`220 В`], [3, tr`380 В`]], f.ph, 'data-s')}</div></div>
     <button class="btn p" data-s="ok">${tr`Создать`}</button>`;
   sheet(body(), (k, close, box, b) => {
     f.name = $('#nName', box).value;
-    if (k === 'ok') { close(); const p = f.tpl ? Demo.make(f.tpl) : newProject({ kind: f.kind, floors: [{ id: 'f1', t: tr`1 этаж` }] }); p.name = f.name.trim(); p.kind = f.kind; Object.assign(p.set, { wall: f.wall, stove: f.stove, ph: f.ph, kw: f.stove === 'gas' ? (f.ph === 3 ? 10 : 7) : f.ph === 3 ? 15 : 11, H: f.kind === 'house' ? 2.9 : 2.7, over: f.kind === 'house', spd: f.kind === 'house', fire: f.kind === 'house', inLen: f.kind === 'house' ? 15 : 5, brand: S.settings.brand || '' }); p.pts = []; S.projects.push(p); folder = 'wait'; save(); go({ t: 'obj', id: p.id }); go({ t: 'plan', id: p.id, mode: 'rooms' }); return; }
+    if (k === 'ok') { close(); const p = f.tpl && f.tpl !== 'pic' ? Demo.make(f.tpl) : newProject({ kind: f.kind, floors: [{ id: 'f1', t: tr`1 этаж` }] }); p.name = f.name.trim(); p.kind = f.kind; Object.assign(p.set, { wall: f.wall, stove: f.stove, ph: f.ph, kw: f.stove === 'gas' ? (f.ph === 3 ? 10 : 7) : f.ph === 3 ? 15 : 11, H: f.kind === 'house' ? 2.9 : 2.7, over: f.kind === 'house', spd: f.kind === 'house', fire: f.kind === 'house', inLen: f.kind === 'house' ? 15 : 5, brand: S.settings.brand || '' }); p.pts = []; S.projects.push(p); folder = 'wait'; save(); go({ t: 'obj', id: p.id }); go(f.tpl === 'pic' ? { t: 'scan', id: p.id } : { t: 'plan', id: p.id, mode: 'rooms' }); return; }
     const v = b.dataset.k; if (k === 'kind') { f.kind = v; f.tpl = v === 'house' ? 'h1' : 'f2'; f.wall = v === 'house' ? 'gas' : 'concrete'; f.ph = v === 'house' ? 3 : 1; } else f[k] = k === 'ph' ? +v : v;
     const y = box.scrollTop; box.innerHTML = body(); box.scrollTop = y; draw(box);
   }, { open: box => draw(box) });

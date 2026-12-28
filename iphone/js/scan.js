@@ -1,0 +1,250 @@
+'use strict';
+// План с картинки: PDF, скриншот или фото дизайн-проекта → комнаты, двери, окна и точки. Всё считается на самом телефоне (recog.js).
+// Шаги: файл → лист (PDF) → рамка вокруг плана → один известный размер → комнаты → значки. Картинка остаётся под планом (p.unders).
+
+let Sc = null; // что разбираем сейчас: { p, f, pdf, src, q, lean, im, texts, rul, k, res, … }
+const SCMAX = 1900; // длинная сторона плана в точках: стены и значки ещё чёткие, телефон считает секунду-две
+const cnv = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
+const breathe = () => new Promise(ok => setTimeout(ok, 16));
+
+// ---------- PDF ----------
+const PdfIn = {
+  lib: null,
+  async open(file) {
+    PdfIn.lib = PdfIn.lib || import('./lib/pdf.start.js').then(m => { m.GlobalWorkerOptions.workerSrc = new URL('js/lib/pdf.worker.start.js', document.baseURI).href; return m; }); let m; try { m = await PdfIn.lib; } catch (e) { PdfIn.lib = null; throw e; }
+    return m.getDocument({ data: new Uint8Array(await file.arrayBuffer()), verbosity: 0, isEvalSupported: false, useWasm: false, useWorkerFetch: false, enableXfa: false, wasmUrl: new URL('js/lib/', document.baseURI).href }).promise;
+  },
+  /** Часть листа на холсте: box — рамка в точках листа, side — длинная сторона холста. */
+  async draw(page, side, box) { const v0 = page.getViewport({ scale: 1 }), b = box || [0, 0, v0.width, v0.height], s = side / Math.max(b[2], b[3]), c = cnv(b[2] * s, b[3] * s), g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); await page.render({ canvasContext: g, canvas: null, viewport: page.getViewport({ scale: s, offsetX: -b[0] * s, offsetY: -b[1] * s }), background: '#fff' }).promise; return { c, s }; },
+  /** Надписи листа с местом: x, y — середина в точках листа. */
+  async texts(page) { const v = page.getViewport({ scale: 1 }), t = v.transform; try { return (await page.getTextContent()).items.filter(i => i.str && i.str.trim()).map(i => { const m = i.transform, l = hyp(m[0], m[1]) || 1, x = m[4] + m[0] / l * i.width / 2 - m[1] / l * i.height * .35, y = m[5] + m[1] / l * i.width / 2 + m[0] / l * i.height * .35; return { s: i.str.trim(), x: t[0] * x + t[2] * y + t[4], y: t[1] * x + t[3] * y + t[5], h: hyp(m[2], m[3]) }; }); } catch (e) { return []; } },
+};
+
+// ---------- картинка под планом ----------
+const Under = {
+  mem: new Map(),
+  of: (p, f) => (p.unders || []).find(u => u.f === f),
+  /** Картинка этажа для рисования; пока грузится — null, потом план перерисуется. */
+  img(u) { const m = Under.mem.get(u.id); if (m) return m.im; Under.mem.set(u.id, { im: null }); Pics.img(u).then(im => { if (!im) return; const d = cnv(im.naturalWidth, im.naturalHeight), g = d.getContext('2d'); g.drawImage(im, 0, 0); g.globalCompositeOperation = 'difference'; g.fillStyle = '#fff'; g.fillRect(0, 0, d.width, d.height); Under.mem.set(u.id, { im, dark: d }); if (cur()?.t === 'plan') Ed.draw(); }); return null; },
+  draw(g, p, f, V, dark) { const u = Under.of(p, f); if (!u || u.off) return; const im = Under.img(u); if (!im) return; const a = toPx(V, u); g.save(); g.globalAlpha = .5; g.drawImage(dark ? Under.mem.get(u.id).dark : im, a.x, a.y, u.w / u.k * V.s, u.h / u.k * V.s); g.restore(); },
+  drop(p, u) { p.unders = p.unders.filter(x => x !== u); Under.mem.delete(u.id); Pics.drop(u); },
+  async keep(p, f, c, k, at) { const old = Under.of(p, f), blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .88)), u = { id: uid(), at: Date.now(), f, w: c.width, h: c.height, k: rnd(k, .001), x: rnd(at.x, .001), y: rnd(at.y, .001) }; if (blob) await Pics.keep(u.id, blob); if (old) Under.drop(p, old); (p.unders = p.unders || []).push(u); touch(p); Pics.sync(); return u; },
+};
+
+// ---------- холст: сдвиг и приближение двумя пальцами, перетаскивание, лупа ----------
+/** o: w, h — размер картинки; paint(g, V); grab(q) — за что взялись; drag(what, q); drop(what); tap(q). q — в точках картинки. */
+function stageOn(cv, o) {
+  if (!cv) return o; // экран уже сменился
+  const W = cv.clientWidth, H = cv.clientHeight, fit = () => { const s = Math.min((W - 24) / o.w, (H - 24) / o.h); return { s, ox: (W - o.w * s) / 2, oy: (H - o.h * s) / 2 }; }, V0 = fit(); let V = o.view || V0, st = null, pin = null, lens = null; const ptr = new Map(), at = e => { const b = cv.getBoundingClientRect(); return P(e.clientX - b.left, e.clientY - b.top); }, un = q => P((q.x - V.ox) / V.s, (q.y - V.oy) / V.s);
+  const draw = () => {
+    const [g] = setupCanvas(cv, W, H); g.fillStyle = pal().bg; g.fillRect(0, 0, W, H); o.view = V; g.imageSmoothingQuality = 'high'; g.drawImage(o.im, V.ox, V.oy, o.w * V.s, o.h * V.s); o.paint(g, V);
+    if (lens) { const r = 58, q = toPx(V, lens), lx = q.x < W / 2 ? W - r - 12 : r + 12, ly = r + 12, z = Math.max(2.2 * V.s, 1.1), v = { s: z, ox: lx - lens.x * z, oy: ly - lens.y * z }; g.save(); g.beginPath(); g.arc(lx, ly, r, 0, 7); g.fillStyle = '#fff'; g.fill(); g.clip(); g.drawImage(o.im, v.ox, v.oy, o.w * z, o.h * z); g.strokeStyle = '#D92B2B'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(lx - r, ly); g.lineTo(lx - 5, ly); g.moveTo(lx + 5, ly); g.lineTo(lx + r, ly); g.moveTo(lx, ly - r); g.lineTo(lx, ly - 5); g.moveTo(lx, ly + 5); g.lineTo(lx, ly + r); g.stroke(); g.restore(); g.beginPath(); g.arc(lx, ly, r, 0, 7); g.lineWidth = 3; g.strokeStyle = pal().sel; g.stroke(); }
+  };
+  cv.onpointerdown = e => { e.preventDefault(); document.activeElement?.blur?.(); try { cv.setPointerCapture(e.pointerId); } catch (_) { } ptr.set(e.pointerId, at(e)); if (ptr.size === 1) { const q = at(e), w = o.grab?.(un(q), 26 / V.s); st = { q, v: V, w: w || null, d: w && w.at ? P(w.at.x - un(q).x, w.at.y - un(q).y) : P(0, 0), go: false }; } else if (ptr.size === 2) { if (st?.go && st.w) o.drop?.(st.w, true); st = null; lens = null; const [a, b] = [...ptr.values()]; pin = { d: hyp(a.x - b.x, a.y - b.y) || 1, m: P((a.x + b.x) / 2, (a.y + b.y) / 2), v: V }; } };
+  cv.onpointermove = e => {
+    if (!ptr.has(e.pointerId)) return; const q = at(e); ptr.set(e.pointerId, q);
+    if (pin && ptr.size > 1) { const [a, b] = [...ptr.values()], m = P((a.x + b.x) / 2, (a.y + b.y) / 2), s = clamp(pin.v.s * hyp(a.x - b.x, a.y - b.y) / pin.d, V0.s * .6, Math.max(6, V0.s * 12)), w = toM(pin.v, pin.m); V = { s, ox: m.x - w.x * s, oy: m.y - w.y * s }; return draw(); }
+    if (!st) return; if (!st.go && hyp(q.x - st.q.x, q.y - st.q.y) < (e.pointerType === 'mouse' ? 3 : 8)) return; st.go = true;
+    if (st.w) { const w = un(q), t = P(clamp(w.x + st.d.x, 0, o.w), clamp(w.y + st.d.y, 0, o.h)); if (st.w.lens !== false) lens = t; o.drag(st.w, t); } else V = { s: st.v.s, ox: st.v.ox + q.x - st.q.x, oy: st.v.oy + q.y - st.q.y }; draw();
+  };
+  cv.onpointerup = cv.onpointercancel = e => { if (!ptr.has(e.pointerId)) return; const q = at(e); ptr.delete(e.pointerId); if (pin) { if (ptr.size < 2) pin = null; st = null; return; } const s = st; st = null; lens = null; if (!s) return; if (s.go) { if (s.w) o.drop?.(s.w); draw(); } else if (e.type === 'pointerup') o.tap?.(un(q), 22 / V.s); };
+  cv.onwheel = e => { e.preventDefault(); const q = at(e), w = toM(V, q), s = clamp(V.s * Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015)), V0.s * .6, Math.max(6, V0.s * 12)); V = { s, ox: q.x - w.x * s, oy: q.y - w.y * s }; draw(); };
+  draw(); o.draw = draw; return o;
+}
+const knob = (g, q, r = 11) => { g.beginPath(); g.arc(q.x, q.y, r, 0, 7); g.fillStyle = 'rgba(255,255,255,.55)'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#D92B2B'; g.stroke(); g.beginPath(); g.arc(q.x, q.y, 1.8, 0, 7); g.fillStyle = '#D92B2B'; g.fill(); };
+const scBox = dock => `<div class="pbox"><canvas aria-label="${tr`Картинка с планом`}"></canvas><div id="scB"></div></div><div class="dock">${dock}</div>`;
+/** Показать, что программа занята: распознавание на телефоне идёт секунду-две. */
+const scBusy = t => { const b = $('#scB'); if (b) b.innerHTML = t ? `<div class="pill" role="status"><span class="cut">${t}</span></div>` : ''; };
+
+// ---------- выбор файла ----------
+VIEWS.scan = s => {
+  const p = proj(s.id); if (s.k && (!Sc || Sc.p !== p)) { stack = stack.filter(x => x.t !== 'scan'); stack.push({ t: 'scan', id: p.id }); s = cur(); } if (s.k) return SCAN[s.k](p, s);
+  const f = by(p.floors, Ed.p === p && by(p.floors, Ed.f) ? Ed.f : p.floors[0].id); if (!Sc || Sc.p !== p) Sc = { p, f: f.id };
+  hd.innerHTML = head(tr`План с картинки`, esc(p.name || kindT(p)) + (p.floors.length > 1 ? ', ' + esc(lower(f.t)) : ''));
+  mn.innerHTML = `<div class="card stack"><div><b>${tr`Откройте план из дизайн-проекта`}</b><br><span class="sm">${tr`Программа найдёт стены, комнаты, двери и окна. Вы поправите и получите кабель, щит и смету.`}</span></div>
+    <button class="btn p" data-a="scPdf">${I.docs || I.layers}${tr`Файл PDF`}</button><div class="g2"><button class="btn" data-a="scPic">${I.pic}${tr`Из галереи`}</button><button class="btn" data-a="scCam">${I.cam}${tr`Снять лист`}</button></div></div>
+  <div class="card stack"><b>${tr`Как получится точнее`}</b>${[tr`PDF точнее всего: размеры и названия комнат читаются с листа.`, tr`Лучше план без мебели: «План стен», «Обмерный план».`, tr`Скриншот делайте крупно, чтобы план занял весь экран.`, tr`Лист снимайте прямо сверху, при ровном свете.`].map(t => `<div class="iss info">${I.info}<span class="sm">${t}</span></div>`).join('')}</div>
+  <p class="demo">${tr`Всё распознаётся на вашем устройстве, бесплатно и без интернета. Файл никуда не отправляется.`}</p>`;
+};
+function scPick(accept, cam) { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; if (cam) i.capture = 'environment'; i.hidden = true; i.className = 'pick'; i.onchange = () => { i.remove(); if (i.files[0]) scFile(i.files[0]); }; $$('.pick').forEach(x => x.remove()); document.body.append(i); i.click(); }
+async function scFile(file) {
+  const p = cp(), f = Sc && Sc.p === p ? Sc.f : p.floors[0].id, pdf = /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name); toast(tr`Открываю файл`);
+  try {
+    if (pdf) { const d = await PdfIn.open(file); Sc = { p, f, pdf: d, pages: d.numPages }; if (cur()?.t !== 'scan') return; if (d.numPages > 1) return go({ t: 'scan', id: p.id, k: 'page' }); return await scPage(1); }
+    const u = URL.createObjectURL(file), im = new Image(); im.src = u; try { await im.decode(); } finally { URL.revokeObjectURL(u); }
+    const s = Math.min(1, 3000 / Math.max(im.naturalWidth, im.naturalHeight)), c = cnv(im.naturalWidth * s, im.naturalHeight * s), g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height); Sc = { p, f, src: c, texts: [] }; scFrame();
+  } catch (e) { toast(''); $('.toast')?.remove(); sheet(`${shHead(tr`Файл не открылся`)}<p class="sm">${e?.name === 'PasswordException' ? tr`PDF закрыт паролем. Откройте его в другой программе и сделайте скриншот плана.` : pdf ? tr`Этот PDF здесь не читается. Откройте его в другой программе, сделайте скриншот плана и загрузите его.` : tr`Это не картинка или файл повреждён. Попробуйте другой файл или скриншот.`}</p><button class="btn p" data-s="x">${tr`Понятно`}</button>`); }
+}
+async function scPage(n) { const p = Sc.p; toast(tr`Открываю лист ${n}`); const page = await Sc.pdf.getPage(n), { c, s } = await PdfIn.draw(page, 1700); Object.assign(Sc, { page, src: c, ps: s, all: await PdfIn.texts(page), q: null }); $('.toast')?.remove(); if (cur()?.t === 'scan' && Sc.p === p) scFrame(); }
+/** Где на листе сам план: самое большое пятно закрашенных стен. Стены двумя линиями так не отличить от таблиц, тогда рамку ставит мастер. */
+function scWalls(c) {
+  const s = Math.min(1, 1100 / Math.max(c.width, c.height)), t = cnv(c.width * s, c.height * s), g = t.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, t.width, t.height); const im = Rec.prep(Rec.even(g.getImageData(0, 0, t.width, t.height))), N = Sc.page ? Rec.scale(Sc.all) : 0; let best = null;
+  for (const k of [...(N ? [Sc.ps * s * 72 / .0254 / N] : []), 60, 38]) { const r = Rec.walls(im, k, 150); if (!r.fill) continue; const C = Rec.close(Rec.close(r.W, im.w, im.h, 1.4 * k, .6 * k, r.F, 1.4 * k), im.w, im.h, 0, .6 * k, r.F, 3 * k), o = Rec.comps(C, im.w, im.h).out.reduce((a, b) => (b.x1 - b.x0) * (b.y1 - b.y0) > (a.x1 - a.x0) * (a.y1 - a.y0) ? b : a, { x0: 0, x1: 0, y0: 0, y1: 0 }), w = o.x1 - o.x0, h = o.y1 - o.y0; if (w > 2.5 * k && h > 2.5 * k && w * h > im.w * im.h * .04 && o.area < w * h * .6 && o.area > (w + h) * .08 * k) { best = [o.x0 - .5 * k, o.y0 - .5 * k, o.x1 + .5 * k, o.y1 + .5 * k].map(v => v / s); break; } }
+  return best;
+}
+/** Первая рамка: всё, что нарисовано на листе, без пустых полей. */
+function scFrame(B) {
+  if (B) { const [a, b, c, d] = B, t = cnv(c - a, d - b); t.getContext('2d', { willReadFrequently: true }).drawImage(Sc.src, a, b, c - a, d - b, 0, 0, t.width, t.height); const W = scWalls(t), [x0, y0, x1, y1] = W ? [Math.max(0, W[0] + a), Math.max(0, W[1] + b), Math.min(Sc.src.width, W[2] + a), Math.min(Sc.src.height, W[3] + b)] : B; Sc.q = [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)]; return go({ t: 'scan', id: Sc.p.id, k: 'frame' }); }
+  const c = Sc.src, k = Math.max(c.width, c.height) / 300, t = cnv(c.width / k, c.height / k), g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(c, 0, 0, t.width, t.height); const d = g.getImageData(0, 0, t.width, t.height).data; let x0 = t.width, x1 = 0, y0 = t.height, y1 = 0; for (let y = 0; y < t.height; y++) for (let x = 0; x < t.width; x++) { const o = (y * t.width + x) * 4; if (Math.min(d[o], d[o + 1], d[o + 2]) < 215) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }
+  const wl = scWalls(c); if (wl) { x0 = wl[0] / k; y0 = wl[1] / k; x1 = wl[2] / k; y1 = wl[3] / k; }
+  if (x1 - x0 < t.width * .2 || y1 - y0 < t.height * .2) { x0 = y0 = 0; x1 = t.width; y1 = t.height; } const m = 4, a = Math.max(0, x0 - m) * k, b = Math.min(t.width, x1 + m) * k, e = Math.max(0, y0 - m) * k, h = Math.min(t.height, y1 + m) * k; Sc.q = [P(a, e), P(b, e), P(b, h), P(a, h)]; Sc.lean = false; go({ t: 'scan', id: Sc.p.id, k: 'frame' });
+}
+
+// ---------- шаги ----------
+const SCAN = {
+  page(p) {
+    hd.innerHTML = head(tr`Какой лист`, tr`Всего ${cnt(Sc.pages, tr`лист`, 'листа', 'листов')}`); const n = Math.min(Sc.pages, 60);
+    mn.innerHTML = `<p class="demo" style="margin-top:0">${tr`Выберите лист, где видны стены и двери. Розетки можно взять потом с другого листа.`}</p><div class="pgr">${Array.from({ length: n }, (_, i) => `<button class="card tap" style="padding:0;overflow:hidden" data-a="scPg" data-k="${i + 1}"><span class="pth" style="background:#fff"><canvas data-pg="${i + 1}" style="max-width:100%;max-height:100%"></canvas></span><span class="sm b" style="display:block;padding:8px 11px">${tr`Лист ${i + 1}`}</span></button>`).join('')}</div>`;
+    const s = cur(); paint(async () => { for (const c of $$('canvas[data-pg]')) { if (cur() !== s || !Sc) return; try { const r = await PdfIn.draw(await Sc.pdf.getPage(+c.dataset.pg), 420); if (!c.isConnected) return; c.width = r.c.width; c.height = r.c.height; c.getContext('2d').drawImage(r.c, 0, 0); } catch (e) { } } });
+  },
+  frame(p) {
+    hd.innerHTML = head(tr`Рамка вокруг плана`, tr`Шаг 1 из 3`);
+    mn.innerHTML = scBox(`<p class="sm" style="margin:0">${Sc.lean ? tr`Поставьте метки на углы листа или квартиры: программа выпрямит снимок.` : Sc.warp ? tr`Снимок выпрямлен. Теперь рамка вокруг плана: все наружные стены внутри, таблицы снаружи.` : tr`Потяните за углы. В рамке должны остаться все наружные стены, а таблицы и рамка листа нет.`}</p>${Sc.pdf || Sc.warp ? '' : `<div>${swt('scLean', tr`Снято под углом`, Sc.lean)}</div>`}<div><button class="btn p" data-a="scCrop">${tr`Дальше`}</button></div>`);
+    paint(() => { const c = Sc.src, q = Sc.q; Sc.st = stageOn($('.pbox canvas'), {
+      im: c, w: c.width, h: c.height,
+      grab: (m, r) => { let b = null; q.forEach((e, i) => { const d = hyp(e.x - m.x, e.y - m.y); if (d < r * 1.3 && (!b || d < b.d)) b = { d, i, at: e }; }); if (!b && !Sc.lean) q.forEach((e, i) => { const n = Geo.near(e, q[(i + 1) % 4], m); if (n.d < r * .8 && (!b || n.d < b.d)) b = { d: n.d, side: i, at: P(n.x, n.y) }; }); return b; },
+      drag: (w, m) => { const mn_ = 60, set = (i, x, y) => { q[i] = P(x ?? q[i].x, y ?? q[i].y); }; if (Sc.lean) return set(w.i, m.x, m.y); if (w.side != null) { if (w.side === 0) { const y = Math.min(m.y, q[2].y - mn_); set(0, null, y); set(1, null, y); } if (w.side === 1) { const x = Math.max(m.x, q[0].x + mn_); set(1, x); set(2, x); } if (w.side === 2) { const y = Math.max(m.y, q[0].y + mn_); set(2, null, y); set(3, null, y); } if (w.side === 3) { const x = Math.min(m.x, q[1].x - mn_); set(3, x); set(0, x); } return; }
+        const x = w.i === 0 || w.i === 3 ? Math.min(m.x, q[1].x - mn_) : Math.max(m.x, q[0].x + mn_), y = w.i < 2 ? Math.min(m.y, q[2].y - mn_) : Math.max(m.y, q[0].y + mn_); set(w.i, x, y); if (w.i === 0) { set(3, x); set(1, null, y); } if (w.i === 1) { set(2, x); set(0, null, y); } if (w.i === 2) { set(1, x); set(3, null, y); } if (w.i === 3) { set(0, x); set(2, null, y); } },
+      paint: (g, V) => { const L = q.map(e => toPx(V, e)); g.save(); g.beginPath(); g.rect(0, 0, g.canvas.width, g.canvas.height); L.forEach((e, i) => i ? g.lineTo(e.x, e.y) : g.moveTo(e.x, e.y)); g.closePath(); g.fillStyle = 'rgba(14,20,30,.45)'; g.fill('evenodd'); g.restore(); trace(g, L); g.lineWidth = 2.5; g.strokeStyle = '#D92B2B'; g.stroke(); L.forEach(e => knob(g, e, 12)); },
+    }); });
+  },
+  size(p) {
+    const R = Sc.rul, two = Sc.warp; hd.innerHTML = head(tr`Один известный размер`, tr`Шаг 2 из 3`);
+    mn.innerHTML = scBox(`<p class="sm" style="margin:0">${Sc.dim ? tr`Размеры прочитаны с листа. Проверьте отмеченный отрезок и идите дальше.` : Sc.auto > 0 ? tr`Масштаб 1:${Sc.auto} прочитан с листа. Сверьте отрезок с размером на плане. Не сходится: впишите правильный.` : tr`Поставьте метки на концы размера, который знаете, и впишите его. Чем длиннее отрезок, тем точнее.`}</p><div class="${two ? 'g2' : ''}"><label class="pf">${two ? tr`Первый, м` : tr`Длина отрезка, м`}<input class="in n" inputmode="decimal" data-i="scLen" data-k="0" value="${R[0].len ? numTxt(rnd(R[0].len, .01)) : ''}" placeholder="7,2"></label>${two ? `<label class="pf">${tr`Поперёк, м`}<input class="in n" inputmode="decimal" data-i="scLen" data-k="1" value="${R[1].len ? numTxt(rnd(R[1].len, .01)) : ''}"></label>` : ''}</div>${two ? `<p class="sm" style="margin:0">${tr`Второй размер можно не вписывать. С ним снимок под углом выйдет точнее.`}</p>` : ''}<div><button class="btn p" data-a="scRooms">${tr`Найти комнаты`}</button></div>`);
+    paint(() => { const c = Sc.im; stageOn($('.pbox canvas'), {
+      im: c, w: c.width, h: c.height,
+      grab: (m, r) => { let b = null; R.slice(0, two ? 2 : 1).forEach((l, n) => ['a', 'b'].forEach(e => { const d = hyp(l[e].x - m.x, l[e].y - m.y); if (d < r * 1.4 && (!b || d < b.d)) b = { d, n, e, at: l[e] }; })); return b; },
+      drag: (w, m) => { const l = R[w.n], o = l[w.e === 'a' ? 'b' : 'a']; if (Math.abs(m.x - o.x) < Math.abs(m.y - o.y) * .03) m = P(o.x, m.y); else if (Math.abs(m.y - o.y) < Math.abs(m.x - o.x) * .03) m = P(m.x, o.y); l[w.e] = m; if (Sc.auto && !l.own) { l.len = hyp(l.a.x - l.b.x, l.a.y - l.b.y) / Sc.k; const i = $(`input[data-k="${w.n}"]`); if (i) i.value = numTxt(rnd(l.len, .01)); } },
+      paint: (g, V) => R.slice(0, two ? 2 : 1).forEach((l, n) => { const a = toPx(V, l.a), b = toPx(V, l.b); g.lineWidth = 5; g.strokeStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.lineWidth = 2.5; g.strokeStyle = n ? '#7A3FE0' : '#D92B2B'; g.stroke(); knob(g, a); knob(g, b); if (l.len) txt(g, tr`${mTxt(rnd(l.len, .01))} м`, (a.x + b.x) / 2, (a.y + b.y) / 2 - 14, 15, n ? '#7A3FE0' : '#D92B2B', { halo: '#fff', w: 800, hw: 5 }); }),
+    }); });
+  },
+  rooms(p) {
+    const R = Sc.res, have = Obj.rooms(p, Sc.f).length, L = R ? Sc.rooms.filter(r => !r.off) : []; hd.innerHTML = head(tr`Проверьте комнаты`, tr`Шаг 3 из 3`, `<button class="ib" data-a="scUndo" aria-label="${tr`Отменить`}" ${Sc.hist.length ? '' : 'disabled'}>${I.undo}</button>`);
+    const hint = Sc.tool === 'add' ? tr`Проведите пальцем вдоль недостающей стены или поперёк широкого проёма. Слившиеся комнаты разделятся.` : Sc.tool === 'del' ? tr`Проведите пальцем по лишней стене, она исчезнет.` : L.length ? tr`Нажмите на комнату: название, вид или удалить. Стены потом можно двигать.` : tr`Замкнутых комнат не нашлось. Дочертите недостающие стены или чертите сами поверх картинки.`;
+    mn.innerHTML = scBox(`<div class="chips sc">${chip('scTool', '', `${I.hand}${tr`Комнаты`}`, !Sc.tool)}${chip('scTool', 'add', `${I.plus}${tr`Провести стену`}`, Sc.tool === 'add')}${chip('scTool', 'del', `${I.del}${tr`Стереть стену`}`, Sc.tool === 'del')}</div><p class="sm" style="margin:0">${hint}</p><div class="g2">${L.length ? `<button class="btn" data-a="scOwn">${have ? tr`Оставить мои комнаты` : tr`Начерчу сам`}</button><button class="btn p" data-a="scDone">${tr`Готово`}: ${L.length}</button>` : `<button class="btn p" style="grid-column:1/3" data-a="scOwn">${tr`Чертить поверх картинки`}</button>`}</div>`);
+    paint(() => {
+      const c = Sc.im, k = Sc.k; let line = null; Sc.st = stageOn($('.pbox canvas'), {
+        im: c, w: c.width, h: c.height, view: Sc.view,
+        grab: m => Sc.tool ? { at: m, from: m } : null, drag: (w, m) => { const f = w.from; line = Math.abs(m.x - f.x) > Math.abs(m.y - f.y) * 2.5 ? [f.x, f.y, m.x, f.y] : Math.abs(m.y - f.y) > Math.abs(m.x - f.x) * 2.5 ? [f.x, f.y, f.x, m.y] : [f.x, f.y, m.x, m.y]; },
+        drop: (w, no) => { const l = line; line = null; if (no || !l || hyp(l[2] - l[0], l[3] - l[1]) < .12 * k) return; Sc.view = Sc.st.view; Sc.hist.push([Sc.add.slice(), Sc.del.slice()]); Sc[Sc.tool].push(l); scFind(); },
+        tap: m => { const r = Sc.rooms.find(r => !r.off && Geo.inside(r.pts, m)); if (!r) return; Sc.view = Sc.st.view; scRoom(r); },
+        paint: (g, V) => {
+          const px = l => l.map(q => toPx(V, q)); Sc.rooms.forEach((r, i) => { if (r.off) return; trace(g, px(r.pts)); g.fillStyle = `hsla(${(i * 67 + 205) % 360},75%,55%,.2)`; g.fill(); g.lineWidth = 3; g.strokeStyle = `hsl(${(i * 67 + 205) % 360},70%,42%)`; g.stroke(); });
+          for (const o of Sc.opens) { const r = Sc.rooms[o.n]; if (r.off) continue; const F = Geo.frame(r.pts, o.i), a = toPx(V, P(F.a.x + F.dx * (o.u - o.w / 2) * k, F.a.y + F.dy * (o.u - o.w / 2) * k)), b = toPx(V, P(F.a.x + F.dx * (o.u + o.w / 2) * k, F.a.y + F.dy * (o.u + o.w / 2) * k)); g.lineWidth = 7; g.strokeStyle = o.kind === 'win' ? '#19A7D8' : '#E07A10'; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
+          Sc.rooms.forEach(r => { if (r.off) return; const c_ = toPx(V, Geo.label ? Geo.label(r.pts) : Geo.center(r.pts)); txt(g, r.t, c_.x, c_.y - 8, 14, '#12181F', { halo: '#fff', w: 800, hw: 4 }); txt(g, tr`${num(rnd(r.m2, .1))} м²`, c_.x, c_.y + 9, 12.5, '#12181F', { halo: '#fff', w: 700, hw: 4 }); });
+          for (const l of [...Sc.add, ...(line && Sc.tool === 'add' ? [line] : [])]) { const [a, b] = px([P(l[0], l[1]), P(l[2], l[3])]); g.lineWidth = Math.max(4, .1 * k * V.s); g.strokeStyle = '#D92B2B'; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); } if (line && Sc.tool === 'del') { const [a, b] = px([P(line[0], line[1]), P(line[2], line[3])]); g.lineWidth = Math.max(8, .32 * k * V.s); g.strokeStyle = 'rgba(217,43,43,.45)'; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
+        },
+      }); if (!R) scFind();
+    });
+  },
+};
+
+/** Выпрямить снимок по четырём меткам и показать рамку ещё раз. Вокруг меток оставляем поля: наружные стены бывают толще. */
+async function scLean() {
+  const q = Sc.q; if (!quadOk(q)) return toast(tr`Метки перепутаны: поставьте их по углам`); scBusy(tr`Выпрямляю снимок`); await breathe(); const w = (hyp(q[1].x - q[0].x, q[1].y - q[0].y) + hyp(q[2].x - q[3].x, q[2].y - q[3].y)) / 2, h = (hyp(q[3].x - q[0].x, q[3].y - q[0].y) + hyp(q[2].x - q[1].x, q[2].y - q[1].y)) / 2, m = .05 * Math.max(w, h), s = Math.min(1.4, 2800 / (Math.max(w, h) + 2 * m));
+  const c = cnv((w + 2 * m) * s, (h + 2 * m) * s), g = c.getContext('2d', { willReadFrequently: true }), S_ = Sc.src, a = S_.getContext('2d').getImageData(0, 0, S_.width, S_.height).data, o = g.createImageData(c.width, c.height), M = homo([P(m * s, m * s), P((m + w) * s, m * s), P((m + w) * s, (m + h) * s), P(m * s, (m + h) * s)], q), W = S_.width, H = S_.height;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) { const e = homoAt(M, x + .5, y + .5), X = e.x - .5, Y = e.y - .5, t = (y * c.width + x) * 4; o.data[t + 3] = 255; if (!(e.w > 0) || X < 0 || Y < 0 || X >= W - 1 || Y >= H - 1) { o.data[t] = o.data[t + 1] = o.data[t + 2] = 255; continue; } const i = X | 0, j = Y | 0, u = X - i, v = Y - j, p0 = (j * W + i) * 4, p1 = p0 + W * 4; for (let n = 0; n < 3; n++) o.data[t + n] = (a[p0 + n] * (1 - u) + a[p0 + 4 + n] * u) * (1 - v) + (a[p1 + n] * (1 - u) + a[p1 + 4 + n] * u) * v; }
+  g.putImageData(Rec.even(o), 0, 0); Sc = { p: Sc.p, f: Sc.f, src: c, texts: [], warp: true }; scFrame([m * s, m * s, (m + w) * s, (m + h) * s]);
+}
+/** Вырезать план из листа: PDF рисуем заново крупнее. */
+async function scCrop() {
+  const q = Sc.q; if (Sc.lean) return scLean(); scBusy(tr`Готовлю план`); await breathe(); const w = (hyp(q[1].x - q[0].x, q[1].y - q[0].y) + hyp(q[2].x - q[3].x, q[2].y - q[3].y)) / 2, h = (hyp(q[3].x - q[0].x, q[3].y - q[0].y) + hyp(q[2].x - q[1].x, q[2].y - q[1].y)) / 2; let c, texts = [];
+  if (Sc.page) { const b = [q[0].x / Sc.ps, q[0].y / Sc.ps, w / Sc.ps, h / Sc.ps], r = await PdfIn.draw(Sc.page, SCMAX, b); c = r.c; texts = Sc.all.map(t => ({ ...t, x: (t.x - b[0]) * r.s, y: (t.y - b[1]) * r.s, h: t.h * r.s })); Sc.pt = r.s; }
+  else {
+    const s = Math.min(1.6, SCMAX / Math.max(w, h)); c = cnv(w * s, h * s); const g = c.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(Sc.src, q[0].x, q[0].y, w, h, 0, 0, c.width, c.height);
+    await breathe(); g.putImageData(Rec.even(g.getImageData(0, 0, c.width, c.height)), 0, 0);
+  }
+  const N = Sc.page ? Rec.scale(texts.filter(t => t.x > 0 && t.y > 0 && t.x < c.width && t.y < c.height)) || Rec.scale(Sc.all) : 0; Object.assign(Sc, { im: c, texts, auto: N, k: N ? Sc.pt * 72 / .0254 / N : 0, res: null, view: null, add: [], del: [], hist: [], tool: '', rooms: [], opens: [] });
+  const W = c.width, H = c.height; Sc.rul = [{ a: P(W * .2, H * .5), b: P(W * .8, H * .5), len: 0 }, { a: P(W * .5, H * .25), b: P(W * .5, H * .75), len: 0 }]; if (N) Sc.rul[0].len = W * .6 / Sc.k;
+  if (Sc.page) { const pr = Rec.prep(c.getContext('2d').getImageData(0, 0, W, H)); const D = Rec.dims(pr, texts), kn = N ? Sc.pt * 72 / .0254 / N : 0, ok = D && (D.n > 1 || (kn ? Math.abs(kn / D.k - 1) < .03 : D.len >= 2)); Sc.dim = ok && (D.n > 1 || kn) ? D.n : 0; if (ok) { Sc.k = D.k; Sc.auto = kn && Math.abs(kn / D.k - 1) < .03 ? N : -1; Sc.rul[0] = { a: D.a, b: D.b, len: D.len }; } }
+  go({ t: 'scan', id: Sc.p.id, k: 'size' });
+}
+/** Масштаб по отрезкам. Два отрезка на выпрямленном снимке уточняют и ширину, и высоту. */
+function scScale() {
+  const [a, b] = Sc.rul, px = l => hyp(l.a.x - l.b.x, l.a.y - l.b.y); if (!a.len) return 0; if (!Sc.warp || !b.len) return Sc.auto && !a.own ? Sc.k : px(a) / a.len;
+  const A_ = [(a.a.x - a.b.x) ** 2, (a.a.y - a.b.y) ** 2, a.len ** 2], B_ = [(b.a.x - b.b.x) ** 2, (b.a.y - b.b.y) ** 2, b.len ** 2], D = A_[0] * B_[1] - A_[1] * B_[0], u = (A_[2] * B_[1] - A_[1] * B_[2]) / D, v = (A_[0] * B_[2] - A_[2] * B_[0]) / D, r = Math.sqrt(v / u); if (!(u > 0 && v > 0) || r < .6 || r > 1.7) return px(a) / a.len;
+  const c = Sc.im, n = cnv(c.width, c.height * r), g = n.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, n.width, n.height); Sc.im = n; for (const l of Sc.rul) for (const e of ['a', 'b']) l[e] = P(l[e].x, l[e].y * r); return 1 / Math.sqrt(u);
+}
+/** Найти комнаты и сохранить названия, которые мастер уже поправил. */
+async function scFind() {
+  const S0 = Sc; scBusy(tr`Ищу комнаты`); await breathe(); await breathe(); if (Sc !== S0) return; const c = Sc.im, k = Sc.k; if (!Sc.pre) Sc.pre = Rec.prep(c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height));
+  const R = Rec.rooms(Sc.pre, k, { add: Sc.add, del: Sc.del }), old = Sc.rooms, used = []; Sc.res = R; Sc.opens = Rec.opens(R.rooms.map(r => ({ pts: r.pts.map(q => P(q.x / k, q.y / k)) })), R.gaps.map(g => ({ ...g, x: g.x / k, y: g.y / k, l: g.l / k })));
+  Sc.rooms = R.rooms.map((r, n) => { const was = old.find(o => o.own && Geo.inside(r.pts, Geo.label ? Geo.label(o.pts) : Geo.center(o.pts))); if (was) return { ...r, type: was.type, t: was.t, own: true, off: was.off }; const w = Sc.texts.filter(t => Geo.inside(r.pts, t)).map(t => Rec.word(t.s)).filter(Boolean), b = w.find(x => x.type === 'kitchen') || w[0]; return { ...r, type: b ? b.type : '', nm: b ? ROOM[b.type].names[Math.min(b.n, ROOM[b.type].names.length - 1)] : '' }; });
+  const free = Sc.rooms.filter(r => !r.type), doors = r => Sc.opens.filter(o => o.kind !== 'win' && (Sc.rooms[o.n] === r || Sc.rooms.indexOf(r) >= 0 && scTouch(o, r))).length; if (free.length && !Sc.rooms.some(r => r.type === 'hall')) { const m = free.map(r => [doors(r), r]).sort((a, b) => b[0] - a[0])[0]; if (m[0] > 2) m[1].type = 'hall'; }
+  for (const r of free) if (!r.type) r.type = r.m2 < 2.4 ? 'wc' : r.m2 < 5.5 ? 'bath' : 'room'; // без надписи вид угадываем по площади, мастер поправит
+  for (const r of Sc.rooms) if (!r.t) { const L = ROOM[r.type].names, free_ = n => !Sc.rooms.some(x => x.t === n); let t = r.nm || L.find(free_) || L[L.length - 1]; if (!free_(t)) { let i = 2; while (!free_(`${t} ${i}`)) i++; t = `${t} ${i}`; } r.t = t; }
+  if (cur()?.t === 'scan' && cur().k === 'rooms') render();
+}
+const scTouch = (o, r) => { const a = Sc.rooms[o.n], F = Geo.frame(a.pts, o.i), q = P(F.a.x + F.dx * o.u * Sc.k - F.nx * .35 * Sc.k, F.a.y + F.dy * o.u * Sc.k - F.ny * .35 * Sc.k); return a !== r && Geo.inside(r.pts, q); };
+/** Лист найденной комнаты: вид, название, удалить. */
+function scRoom(r) {
+  const f = { type: r.type, t: r.t }, body = () => `${shHead(tr`Комната`, tr`${num(rnd(r.m2, .1))} м²`)}<div class="chips">${Object.entries(ROOM).filter(([k]) => Sc.p.kind === 'house' || !['garage', 'stairs', 'out', 'tech'].includes(k) || k === f.type).map(([k, d]) => `<button class="chip ${f.type === k ? 'on' : ''}" data-s="type" data-k="${k}">${d.t}</button>`).join('')}</div><label class="fld">${tr`Название`}<input class="in" id="rN" value="${esc(f.t)}" autocomplete="off"></label><div class="chips">${ROOM[f.type].names.length > 1 ? ROOM[f.type].names.map(n => `<button class="chip ${f.t === n ? 'on' : ''}" data-s="name" data-k="${n}">${n}</button>`).join('') : ''}</div><button class="btn p" data-s="ok">${tr`Готово`}</button><button class="btn r" data-s="off">${I.del}${tr`Это не комната`}</button>`;
+  sheet(body(), (k, close, box, b) => { f.t = $('#rN', box).value; if (k === 'type') { f.type = b.dataset.k; f.t = ROOM[f.type].names.find(n => !Sc.rooms.some(x => x !== r && !x.off && x.t === n)) || ROOM[f.type].names[0]; } if (k === 'name') f.t = b.dataset.k; if (k === 'ok' || k === 'off') { r.own = true; r.type = f.type; r.t = f.t.trim() || ROOM[f.type].names[0]; if (k === 'off') r.off = true; close(); return render(); } const y = box.scrollTop; box.innerHTML = body(); box.scrollTop = y; });
+}
+/** Сдвиг новой картинки к комнатам, которые уже начерчены: стены голосуют длиной, побеждает место, где их совпало больше. */
+function scAlign(have, seen, k) {
+  const E = (L, m) => { const X = [], Y = []; for (const r of L) r.pts.forEach((_, i) => { const F = Geo.frame(r.pts, i); if (Math.abs(F.dy) > .99) X.push([F.a.x * m, F.len * m, F.nx > 0]); else if (Math.abs(F.dx) > .99) Y.push([F.a.y * m, F.len * m, F.ny > 0]); }); return [X, Y]; }, A_ = E(have, 1), B_ = E(seen, 1 / k);
+  const pick = n => { const V = []; for (const a of A_[n]) for (const b of B_[n]) if (a[2] === b[2]) V.push([a[0] - b[0], Math.min(a[1], b[1]) * (Math.abs(a[1] - b[1]) < .15 ? 2 : 1)]); let best = [0, 0]; for (const v of V) { const N = V.filter(u => Math.abs(u[0] - v[0]) < .07), w = sum(N, u => u[1]); if (w > best[1]) best = [sum(N, u => u[0] * u[1]) / w, w]; } return best[0]; }; return P(pick(0), pick(1));
+}
+/** Перенести найденное в объект. own — только картинка, комнаты мастер начертит сам. */
+async function scFinish(own) {
+  const p = Sc.p, f = Sc.f, k = Sc.k, L = own ? [] : Sc.rooms.filter(r => !r.off), have = Obj.rooms(p, f).length;
+  const run = async () => { // комнаты уже есть: новую картинку ставим по ним; второй этаж ставим по первому
+    scBusy(tr`Сохраняю`); Ed.load(p); Ed.f = f; const seen = Sc.rooms.filter(r => !r.off), first = own && have ? Obj.rooms(p, f) : p.floors[0].id !== f && Obj.rooms(p, p.floors[0].id), B = seen.length ? Geo.bounds(seen.flatMap(r => r.pts)) : { x0: 0, y0: 0 }, to = first && first.length ? Geo.bounds(first.flatMap(r => r.pts)) : { x0: 0, y0: 0 }, at = own && have && seen.length ? scAlign(first, seen, k) : P(to.x0 - B.x0 / k, to.y0 - B.y0 / k);
+    if (L.length) {
+      const old = new Set(Obj.rooms(p, f).map(r => r.id)); p.rooms = p.rooms.filter(r => !old.has(r.id)); p.opens = p.opens.filter(o => !old.has(o.room)); p.pts = p.pts.filter(t => t.f !== f); const ids = new Map();
+      for (const r of L) { const n = { id: uid(), f, type: r.type, t: r.t, pts: r.pts.map(q => P(rnd(q.x / k + at.x, .01), rnd(q.y / k + at.y, .01))) }; ids.set(r, n); p.rooms.push(n); }
+      for (const o of Sc.opens) { const n = ids.get(Sc.rooms[o.n]); if (!n) continue; const W = Geo.wall(n.pts, o.i), w = rnd(Math.min(o.w, W - .04), .01); if (w > .4) p.opens.push({ id: uid(), room: n.id, wall: o.i, u: rnd(clamp(o.u, w / 2 + .01, W - w / 2 - .01), .01), w, kind: o.kind }); }
+    }
+    await Under.keep(p, f, Sc.im, k, at); Ed.V = null; Ed.save(); Sc = null; stack = [{ t: 'obj', id: p.id }]; if (own && !have) { go({ t: 'plan', id: p.id, mode: 'rooms' }); return toast(tr`Чертите поверх картинки`); }
+    go({ t: 'plan', id: p.id, mode: 'rooms' }); const nr = Obj.rooms(p, f); sheet(`${shHead(own ? tr`Картинка под планом` : tr`Комнаты готовы`, tr`${cnt(nr.length, tr`комната`, 'комнаты', 'комнат')}, ${num(rnd(sum(nr, r => Geo.area(r.pts)), .1))} м²`)}<p class="sm">${tr`Если на картинке есть розетки и свет, найдём их по значкам. Если нет, программа расставит точки сама.`}</p><button class="btn p" data-s="marks">${I.dot}${tr`Найти розетки на картинке`}</button><button class="btn" data-s="auto">${I.wand}${tr`Расставить точки самой программе`}</button><button class="btn" data-s="x">${tr`Сначала поправлю комнаты`}</button>`, (a, close) => { close(); if (a === 'marks') go({ t: 'marks', id: p.id }); if (a === 'auto') { Ed.mode = 'pts'; Ed.view(); A.ewand(); } });
+  };
+  if (L.length && have) ask(tr`Заменить комнаты?`, tr`На этаже уже есть комнаты и точки. Они уберутся, на их место встанут новые. Кнопка «Отменить» вернёт всё назад.`, tr`Заменить`, run); else run();
+}
+Object.assign(A, {
+  scPdf: () => scPick('application/pdf,.pdf'), scPic: () => scPick('image/*'), scCam: () => Host?.shoot && !Host.nocam ? Host.shoot(cur().id, { scan: 1 }) : scPick('image/*', true), scPg: b => scPage(+b.dataset.k), scCrop: () => scCrop(), scOwn: () => scFinish(true), scDone: () => scFinish(false),
+  scTool: b => { Sc.tool = b.dataset.k; Sc.view = Sc.st?.view; render(); }, scUndo: () => { const h = Sc.hist.pop(); if (!h) return; [Sc.add, Sc.del] = h; scFind(); },
+  scRooms: () => { document.activeElement?.blur?.(); const k = scScale(); if (!k) return toast(tr`Впишите длину отрезка`); const w = Sc.im.width / k, h = Sc.im.height / k; if (Math.max(w, h) > 90 || Math.max(w, h) < 1.5) return toast(tr`Размер не похож на правду: весь план ${mTxt(rnd(w, .1))} × ${mTxt(rnd(h, .1))} м`); let S1 = 1; if (k > 190) S1 = 150 / k; if (S1 < 1) { const c = cnv(Sc.im.width * S1, Sc.im.height * S1), g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(Sc.im, 0, 0, c.width, c.height); Sc.im = c; for (const l of Sc.rul) for (const e of ['a', 'b']) l[e] = P(l[e].x * S1, l[e].y * S1); Sc.texts = Sc.texts.map(t => ({ ...t, x: t.x * S1, y: t.y * S1 })); } Sc.k = k * S1; Object.assign(Sc, { pre: null, res: null, view: null, add: [], del: [], hist: [], rooms: [], opens: [], tool: '' }); go({ t: 'scan', id: Sc.p.id, k: 'rooms' }); },
+});
+IN.scLen = el => { let v = parseNum(el.value); if (v > 1000) v /= 1000; else if (v > 60) v /= 100; const l = Sc.rul[+el.dataset.k]; l.len = v > .1 ? v : 0; l.own = !!l.len; el.value = l.len ? numTxt(rnd(l.len, .001)) : ''; if (l.len && +el.dataset.k === 0) Sc.auto = 0; render(); };
+IN.scLean = el => { Sc.lean = el.checked; if (!Sc.lean) { const B = Geo.bounds(Sc.q); Sc.q = [P(B.x0, B.y0), P(B.x1, B.y0), P(B.x1, B.y1), P(B.x0, B.y1)]; } render(); };
+
+// ---------- значки: мастер показывает один, программа находит такие же ----------
+let Mk = null; // { p, f, u, im, pre, W, type, box, L: [{ x, y, type, z }] }
+const MKT = ['sock', 'sockk', 'sockw', 'sw', 'swp', 'lamp', 'spot', 'bra', 'net', 'tv', 'panel', 'ac', 'fan', 'warm', 'hob', 'oven', 'fridge', 'dish', 'wash', 'boiler', 'out'];
+VIEWS.marks = s => {
+  const p = proj(s.id), f = Ed.p === p && by(p.floors, Ed.f) ? Ed.f : p.floors[0].id, u = Under.of(p, f); if (!u) { stack.pop(); return render(); } if (!Mk || Mk.p !== p || Mk.u !== u) Mk = { p, f, u, type: 'sock', post: 1, box: null, L: [], hist: [] };
+  const n = Mk.L.length, T = Mk.L.filter(m => m.type === Mk.type && m.post === Mk.post).length, max = isSock({ type: Mk.type }) ? PT[Mk.type].max : 1; hd.innerHTML = head(tr`Значки на картинке`, tr`Найдено: ${n}`, `<button class="ib" data-a="mkUndo" aria-label="${tr`Отменить`}" ${Mk.hist.length ? '' : 'disabled'}>${I.undo}</button>`);
+  mn.innerHTML = scBox(`<div class="items">${MKT.map(k => `<button class="item ${Mk.type === k ? 'on' : ''}" data-a="mkType" data-k="${k}"><canvas data-sym="${k}"></canvas>${PT[k].s}</button>`).join('')}</div>
+    ${max > 1 ? `<div class="chips sc">${Array.from({ length: Math.min(4, max) }, (_, i) => chip('mkPost', i + 1, i ? tr`Блок ${i + 1}` : tr`Одна`, Mk.post === i + 1)).join('')}</div>` : ''}
+    <p class="sm" style="margin:0">${Mk.box ? tr`Рамка должна обнять один значок. Поправьте её за углы.` : T ? tr`Лишний кружок нажмите, он уберётся. Пропущенный значок нажмите и найдите ещё раз.` : tr`Выберите, что ищете, и нажмите на такой значок на картинке.`}</p>
+    <div class="g2">${Mk.box ? `<button class="btn" data-a="mkOne">${tr`Только этот`}</button><button class="btn p" data-a="mkFind">${tr`Найти такие же`}</button>` : `<button class="btn ${n ? 'p' : ''}" style="grid-column:1/3" data-a="mkPut" ${n ? '' : 'disabled'}>${n ? tr`Поставить на план: ${n}` : tr`Поставить на план`}</button>`}</div>`);
+  paint(async () => {
+    $$('canvas[data-sym]').forEach(c => { const [g, w, h] = setupCanvas(c), pl = pal(); drawSym(g, c.dataset.sym, 1, w / 2, PT[c.dataset.sym].wall ? h * .72 : h / 2, -Math.PI / 2, .95, pl.c(PT[c.dataset.sym].cat), pl, { len: 1, s: 14 }); }); const it = $('.items .on'); if (it) it.parentElement.scrollLeft = it.offsetLeft - 120;
+    if (!Mk.im) { scBusy(tr`Открываю картинку`); const im = await Pics.img(u); if (cur() !== s) return; if (!im) { scBusy(''); return toast(tr`Картинки на этом устройстве нет`); } const c = cnv(u.w, u.h); c.getContext('2d', { willReadFrequently: true }).drawImage(im, 0, 0, u.w, u.h); Mk.im = c; await breathe(); Mk.pre = Rec.prep(c.getContext('2d').getImageData(0, 0, u.w, u.h)); await breathe(); Mk.W = Rec.walls(Mk.pre, u.k, 140).W; scBusy(''); if (cur() !== s) return; }
+    const rs = Obj.rooms(p, f), px = (V, q) => toPx(V, P((q.x - u.x) * u.k, (q.y - u.y) * u.k)); Mk.st = stageOn($('.pbox canvas'), {
+      im: Mk.im, w: u.w, h: u.h, view: Mk.view, grab: (m, r) => { const b = Mk.box; if (!b) return null; const C = [[0, 0], [1, 0], [1, 1], [0, 1]]; let w = null; C.forEach(([i, j], n_) => { const q = P(b[0] + b[2] * i, b[1] + b[3] * j), d = hyp(q.x - m.x, q.y - m.y); if (d < r && (!w || d < w.d)) w = { d, i, j, at: q }; }); if (!w && m.x > b[0] && m.y > b[1] && m.x < b[0] + b[2] && m.y < b[1] + b[3]) w = { mv: 1, at: P(b[0], b[1]) }; return w; },
+      drag: (w, m) => { const b = Mk.box, mi = .08 * u.k; if (w.mv) { b[0] = m.x; b[1] = m.y; return; } const x1 = b[0] + b[2], y1 = b[1] + b[3]; if (w.i) b[2] = Math.max(mi, m.x - b[0]); else { b[0] = Math.min(m.x, x1 - mi); b[2] = x1 - b[0]; } if (w.j) b[3] = Math.max(mi, m.y - b[1]); else { b[1] = Math.min(m.y, y1 - mi); b[3] = y1 - b[1]; } },
+      tap: (m, r) => { Mk.view = Mk.st.view; const h = Mk.L.filter(e => hyp(e.x - m.x, e.y - m.y) < r).sort((a, b) => hyp(a.x - m.x, a.y - m.y) - hyp(b.x - m.x, b.y - m.y))[0]; if (h) { mkSave(); Mk.L = Mk.L.filter(e => e !== h); Mk.box = null; return render(); } const d = .3 * u.k; const b = Mk.box = Rec.symbol(Mk.pre, u.k, m.x, m.y, Mk.W) || [m.x - d / 2, m.y - d / 2, d, d], cv = $('.pbox canvas'), s1 = clamp(90 / Math.max(b[2], b[3]), Mk.view.s, 4); if (s1 > Mk.view.s * 1.2) { Mk.wide = Mk.view; Mk.view = { s: s1, ox: cv.clientWidth / 2 - (b[0] + b[2] / 2) * s1, oy: cv.clientHeight / 2 - (b[1] + b[3] / 2) * s1 }; } render(); }, // приблизить, чтобы рамку было удобно поправить
+      paint: (g, V) => { const pl = PAL.light; g.lineWidth = 1.5; g.strokeStyle = 'rgba(21,87,192,.45)'; for (const r of rs) { trace(g, r.pts.map(q => px(V, q))); g.stroke(); } for (const m of Mk.L) { const q = toPx(V, m), R = clamp(.17 * u.k * V.s, 9, 22), col = pl.c(PT[m.type].cat), on = m.type === Mk.type && m.post === Mk.post; g.beginPath(); g.arc(q.x, q.y, R, 0, 7); g.lineWidth = on ? 3.5 : 2; g.strokeStyle = col; g.globalAlpha = on ? 1 : .55; g.stroke(); if (m.post > 1) txt(g, '×' + m.post, q.x + R + 7, q.y - R + 2, 11, col, { halo: '#fff', w: 800 }); g.globalAlpha = 1; } if (Mk.box) { const b = Mk.box, a = toPx(V, P(b[0], b[1])), w = b[2] * V.s, h = b[3] * V.s; g.lineWidth = 2.5; g.strokeStyle = '#D92B2B'; g.strokeRect(a.x, a.y, w, h); for (const [i, j] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { g.beginPath(); g.arc(a.x + w * i, a.y + h * j, 6, 0, 7); g.fillStyle = '#fff'; g.fill(); g.stroke(); } } },
+    });
+  });
+};
+/** После поиска вернуть общий вид, который был до приближения к значку. */
+const mkBack = () => { const v = Mk.wide || Mk.st.view; Mk.wide = null; return v; };
+const mkSave = () => { Mk.hist.push(Mk.L.slice()); };
+Object.assign(A, {
+  mkOpen: () => go({ t: 'marks', id: cur().id }), mkType: b => { Mk.type = b.dataset.k; Mk.post = isSock({ type: Mk.type }) ? PT[Mk.type].n || 1 : 1; Mk.view = Mk.st?.view; render(); }, mkPost: b => { Mk.post = +b.dataset.k; Mk.view = Mk.st?.view; render(); }, mkUndo: () => { Mk.L = Mk.hist.pop() || []; Mk.box = null; Mk.view = Mk.st?.view; render(); },
+  mkOne: () => { mkSave(); const b = Mk.box; Mk.L.push({ x: b[0] + b[2] / 2, y: b[1] + b[3] / 2, type: Mk.type, post: Mk.post, z: 2 }); Mk.box = null; Mk.view = mkBack(); render(); },
+  mkFind: async () => {
+    const M = Mk, b = M.box, u = M.u, rs = Obj.rooms(M.p, M.f); if (M.busy) return; M.busy = true; M.view = M.st.view; scBusy(tr`Ищу такие же`); await breathe(); const R = await Rec.find(M.pre, b, .66, async v => { scBusy(tr`Ищу такие же: ${Math.round(v * 100)} %`); await breathe(); }); M.busy = false; if (Mk !== M || cur()?.t !== 'marks') return;
+    const ok = R.map(([z, x, y]) => ({ z, x, y, type: M.type, post: M.post })).filter(m => { const q = P(m.x / u.k + u.x, m.y / u.k + u.y); return rs.some(r => Geo.inside(r.pts, q) || Geo.distEdges(r.pts, q) < .35); }); if (ok.length > 150) { scBusy(''); return toast(tr`Похожего слишком много. Обведите значок точнее`); }
+    mkSave(); const me = { x: b[0] + b[2] / 2, y: b[1] + b[3] / 2, type: M.type, post: M.post, z: 2 }, d = Math.max(.12 * u.k, Math.min(b[2], b[3]) * .6); let add = 0; for (const m of [me, ...ok]) { const c = M.L.filter(e => hyp(e.x - m.x, e.y - m.y) < d); if (c.some(e => e.z >= m.z)) continue; M.L = M.L.filter(e => !c.includes(e)); M.L.push(m); add++; } M.box = null; M.view = mkBack(); render(); toast(tr`Найдено: ${add}`);
+  },
+  mkPut: () => {
+    const { p, f, u, L } = Mk; Ed.load(p); Ed.f = f; Ed.V = { s: 90, ox: 0, oy: 0 }; let n = 0; for (const m of L) { const t = Ed.put(m.type, P(m.x / u.k + u.x, m.y / u.k + u.y)); if (!t) continue; if (m.post > 1 || PT[m.type].n > 1) t.n = m.post; n++; }
+    Ed.V = null; Ed.save(); Mk = null; stack = [{ t: 'obj', id: p.id }]; go({ t: 'plan', id: p.id, mode: 'pts' }); toast(tr`Поставлено: ${cnt(n, tr`точка`, 'точки', 'точек')}`);
+  },
+  undOn: () => { const u = Under.of(Ed.p, Ed.f); if (!u) return; u.off = !u.off; touch(Ed.p); Ed.dock(); Ed.draw(); },
+});

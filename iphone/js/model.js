@@ -6,7 +6,7 @@ const newProject = o => Object.assign({
   id: uid(), name: '', kind: 'flat', status: 'wait', created: Date.now(), updated: Date.now(),
   client: { name: '', phone: '', addr: '', note: '' },
   set: { ph: 1, kw: 7, H: 2.7, hs: 0.3, hw: 0.9, hk: 1, wall: 'concrete', route: 'ceil', topo: 'loop', prot: 'rcd', reserve: 10, relay: true, fire: false, spd: false, over: false, spare: 20, inLen: 5, main: 0, gofra: true, meter: false, meterW: 0, brand: '' },
-  floors: [{ id: 'f1', t: tr`1 этаж` }], rooms: [], opens: [], pts: [], ug: [], lines: null, gs: {}, pays: [], stages: [], photos: [], doc: {},
+  floors: [{ id: 'f1', t: tr`1 этаж` }], rooms: [], opens: [], pts: [], ug: [], mg: {}, lines: null, gs: {}, pays: [], stages: [], photos: [], unders: [], doc: {},
   est: { q: {}, p: {}, off: {}, extra: [], disc: 0, mat: true },
 }, o);
 
@@ -15,14 +15,14 @@ const Obj = {
   fix(d) {
     const b = newProject(), p = Object.assign(b, d);
     p.set = Object.assign(newProject().set, d.set); p.client = Object.assign(newProject().client, d.client); p.est = Object.assign(newProject().est, d.est);
-    for (const k of ['floors', 'rooms', 'opens', 'pts', 'ug', 'pays', 'stages', 'photos']) if (!Array.isArray(p[k])) p[k] = b[k];
+    for (const k of ['floors', 'rooms', 'opens', 'pts', 'ug', 'pays', 'stages', 'photos', 'unders']) if (!Array.isArray(p[k])) p[k] = b[k];
     if (!p.floors.length) p.floors = newProject().floors;
     const fl = new Set(p.floors.map(f => f.id));
     p.rooms = p.rooms.filter(r => Array.isArray(r.pts) && r.pts.length > 2 && fl.has(r.f) && ROOM[r.type]);
     const rm = new Set(p.rooms.map(r => r.id));
     p.opens = p.opens.filter(o => rm.has(o.room)); p.pts = p.pts.filter(t => PT[t.type] && fl.has(t.f));
     for (const t of p.pts) if (t.room && !rm.has(t.room)) { t.room = null; t.wall = null; }
-    p.lines = p.lines && typeof p.lines === 'object' ? { S: { ...p.lines.S }, L: { ...p.lines.L }, P: { ...p.lines.P } } : null; p.gs = p.gs && typeof p.gs === 'object' ? p.gs : {}; p.doc = p.doc && typeof p.doc === 'object' ? p.doc : {}; p.photos = p.photos.filter(x => x && x.id); p.stages = p.stages.filter(s => s && s.id && s.t); for (const s of p.stages) { if (!Array.isArray(s.todo)) s.todo = []; if (!Array.isArray(s.cls)) s.cls = []; }
+    p.lines = p.lines && typeof p.lines === 'object' ? { S: { ...p.lines.S }, L: { ...p.lines.L }, P: { ...p.lines.P } } : null; p.gs = p.gs && typeof p.gs === 'object' ? p.gs : {}; p.mg = p.mg && typeof p.mg === 'object' && !Array.isArray(p.mg) ? p.mg : {}; p.doc = p.doc && typeof p.doc === 'object' ? p.doc : {}; p.photos = p.photos.filter(x => x && x.id); p.stages = p.stages.filter(s => s && s.id && s.t); for (const s of p.stages) { if (!Array.isArray(s.todo)) s.todo = []; if (!Array.isArray(s.cls)) s.cls = []; }
     return p;
   },
   room: (p, id) => by(p.rooms, id),
@@ -174,8 +174,19 @@ const Lines = {
     Object.assign(n.S, M.S); Object.assign(n.L, M.L); Object.assign(n.P, M.P); for (const k of ['S', 'L']) for (const id in n[k]) if (!ids.has(id)) delete n[k][id];
     p.lines = n;
   },
-  /** Разделить линию розеток: комнаты расходятся на две линии, одна комната делится пополам. */
+  /** Какая группа получилась вместо этой: мастер мог объединить несколько. */
+  to(p, key) { const M = p.mg || {}; for (let i = 0; i < 50 && M[key] && M[key] !== key; i++) key = M[key]; return key; },
+  /** Объединить группы. Остаётся та, что строже: розетки, потом техника, потом свет. */
+  merge(p, G) {
+    const o = { sock: 0, dev: 1, light: 2 }, L = G.slice().sort((a, b) => o[a.kind] - o[b.kind] || b.posts - a.posts || a.no - b.no), main = L[0]; p.mg = { ...p.mg };
+    for (const g of L.slice(1)) { p.mg[g.key] = main.key; delete p.gs[g.key]; } return main.key;
+  },
+  /** Из каких групп собрана эта. */
+  parts: (p, key) => Object.keys(p.mg || {}).filter(k => Lines.to(p, k) === key),
+  unmerge(p, key) { p.mg = { ...p.mg }; for (const k of Lines.parts(p, key)) delete p.mg[k]; },
+  /** Разделить линию розеток: объединённая расходится обратно, иначе комнаты расходятся на две линии, одна комната делится пополам. */
   split(p, g) {
+    if (Lines.parts(p, g.key).length) return Lines.unmerge(p, g.key);
     Lines.keep(p); const L = p.lines, base = g.key.replace(/^([SK]:[^:]+).*$/, '$1');
     if (g.kit) { L.P[base] = (L.P[base] || 1) + 1; return; }
     const R = uniq(g.pts.filter(isSock).map(t => t.room)).map(id => ({ id, n: sum(g.pts.filter(t => t.room === id && isSock(t)), Obj.posts) })).sort((a, b) => b.n - a.n), used = new Set(Object.values(L.S));
@@ -184,8 +195,13 @@ const Lines = {
     const mv = A.some(r => 'S:' + r.id === base) ? B : A, key = mv.map(r => 'S:' + r.id).find(k => !used.has(k)) || 'S:' + uid(); for (const r of mv) L.S[r.id] = key; delete L.P[base];
   },
   /** Забыть всё и распределить комнаты по линиям заново. */
-  reset(p) { delete p.lines; for (const t of p.pts) delete t.g; p.ug = []; },
+  reset(p) { delete p.lines; for (const t of p.pts) delete t.g; p.ug = []; p.mg = {}; },
 };
+
+/** На сколько линий развести розетки, чтобы каждой хватило автомата 16 А. */
+const partsOf = (n, rooms, kw = 0) => { let k = 1; while (k < n && El.sockLoad(Math.ceil(n / k), rooms) + kw / k > SOCK_MAX) k++; return k; };
+/** Название объединённой группы: что в ней есть и в каких комнатах. */
+function mergedName(p, g) { const R = uniq(g.pts.map(t => t.room)).map(id => Obj.room(p, id)).filter(Boolean), s = g.pts.some(isSock), l = g.pts.some(isLamp), d = g.pts.filter(t => ptCat(t) === 'dev' && !isLamp(t)); const what = [s && tr`Розетки`, d.length && (d.length > 2 ? tr`техника` : d.map(t => lower(Obj.name(t))).join(', ')), l && tr`свет`].filter(Boolean).join(', '); return `${what[0].toUpperCase() + what.slice(1)}${R.length ? ': ' + roomNames(R) : ''}`; }
 
 function makeGroups(p, links) {
   const G = new Map(), keyOf = new Map(), LN = Lines.get(p), now = { S: {}, L: {}, P: {} };
@@ -212,26 +228,26 @@ function makeGroups(p, links) {
     const big = []; for (const r of rooms) if (LN.S[r.id] && of(r).length && !['kitchen', 'bath', 'wc', 'out'].includes(r.type)) { const g = big.find(g => g.key === LN.S[r.id]); if (g) { g.rooms.push(r); g.n += posts(of(r)); } else big.push({ key: LN.S[r.id], rooms: [r], n: posts(of(r)) }); }
     for (const g of big) g.rooms.sort((a, b) => ('S:' + b.id === g.key) - ('S:' + a.id === g.key)); const fresh = r => of(r).length && !LN.S[r.id];
     for (const r of rooms.filter(r => ['room', 'garage', 'tech'].includes(r.type) && fresh(r))) {
-      const n = posts(of(r)), c = Geo.center(r.pts), g = r.type === 'room' && big.filter(g => g.key && g.rooms[0].type === 'room' && g.n + n <= 8).map(g => [Math.min(...g.rooms.map(q => { const a = Geo.center(q.pts); return hyp(a.x - c.x, a.y - c.y); })), g]).sort((a, b) => a[0] - b[0])[0]; // новая комната сначала ищет место на готовой линии
+      const n = posts(of(r)), c = Geo.center(r.pts), g = r.type === 'room' && big.filter(g => g.key && g.rooms[0].type === 'room' && El.sockLoad(g.n + n, g.rooms.length + 1) <= SOCK_MAX).map(g => [Math.min(...g.rooms.map(q => { const a = Geo.center(q.pts); return hyp(a.x - c.x, a.y - c.y); })), g]).sort((a, b) => a[0] - b[0])[0]; // новая комната сначала ищет место на готовой линии
       if (g) { g[1].rooms.push(r); g[1].n += n; } else big.push({ rooms: [r], n });
     }
     for (let again = true; again;) {
       again = false; let best = null;
-      for (const a of big) for (const b of big) if (a !== b && !a.key && !b.key && a.rooms.length === 1 && b.rooms.length === 1 && a.rooms[0].type === 'room' && b.rooms[0].type === 'room' && big.indexOf(a) < big.indexOf(b) && a.n + b.n <= 8) { const A = Geo.center(a.rooms[0].pts), B = Geo.center(b.rooms[0].pts), d = hyp(A.x - B.x, A.y - B.y); if (!best || d < best[0]) best = [d, a, b]; }
+      for (const a of big) for (const b of big) if (a !== b && !a.key && !b.key && a.rooms.length === 1 && b.rooms.length === 1 && a.rooms[0].type === 'room' && b.rooms[0].type === 'room' && big.indexOf(a) < big.indexOf(b) && El.sockLoad(a.n + b.n, 2) <= SOCK_MAX) { const A = Geo.center(a.rooms[0].pts), B = Geo.center(b.rooms[0].pts), d = hyp(A.x - B.x, A.y - B.y); if (!best || d < best[0]) best = [d, a, b]; }
       if (best) { best[1].rooms.push(...best[2].rooms); best[1].n += best[2].n; big.splice(big.indexOf(best[2]), 1); again = true; }
     }
     for (const r of rooms.filter(r => SMALL.includes(r.type) && fresh(r)).sort((a, b) => SMALL.indexOf(a.type) - SMALL.indexOf(b.type))) {
-      const n = posts(of(r)), c = Geo.center(r.pts), nb = linked(p, r), ok = big.filter(g => g.n + n <= 10 && g.rooms[0].type === 'room').map(g => [Math.min(...g.rooms.map(q => Geo.distEdges(q.pts, c) - (nb.includes(q) ? 3 : 0))) + g.n * 0.2, g]).sort((a, b) => a[0] - b[0])[0];
+      const n = posts(of(r)), c = Geo.center(r.pts), nb = linked(p, r), ok = big.filter(g => El.sockLoad(g.n + n, g.rooms.filter(q => q.type === 'room').length) <= SOCK_MAX && g.rooms[0].type === 'room').map(g => [Math.min(...g.rooms.map(q => Geo.distEdges(q.pts, c) - (nb.includes(q) ? 3 : 0))) + g.n * 0.2, g]).sort((a, b) => a[0] - b[0])[0];
       if (ok) { ok[1].rooms.push(r); ok[1].n += n; } else big.push({ rooms: [r], n });
     }
     for (const g of big) {
       const key = g.key || `S:${g.rooms[0].id}`, list = g.rooms.flatMap(of).sort((a, b) => g.rooms.findIndex(r => r.id === a.room) - g.rooms.findIndex(r => r.id === b.room) || Obj.around(p, a) - Obj.around(p, b));
-      const parts = LN.P[key] || (g.key ? 1 : Math.ceil(g.n / 10)); let n = 0; for (const r of g.rooms) now.S[r.id] = key; now.P[key] = parts;
+      const parts = LN.P[key] || (g.key ? 1 : partsOf(g.n, g.rooms.length)); let n = 0; for (const r of g.rooms) now.S[r.id] = key; now.P[key] = parts;
       list.forEach(t => { const k = Math.min(parts - 1, Math.floor(n / (g.n / parts))); n += Obj.posts(t); const kk = k ? `${key}:${k + 1}` : key; grp(kk, 'sock', `${tr`Розетки:`} ` + roomNames(g.rooms) + (parts > 1 ? ` ${k + 1}` : ''), g.rooms); put(kk, t); });
     }
     // кухня
     for (const r of rooms.filter(r => r.type === 'kitchen')) {
-      const list = of(r).sort((a, b) => Obj.around(p, a) - Obj.around(p, b)), n = posts(list), parts = LN.P[`K:${r.id}`] || (n > 4 ? 2 : 1); let k = 0; if (list.length) now.P[`K:${r.id}`] = parts;
+      const list = of(r).sort((a, b) => Obj.around(p, a) - Obj.around(p, b)), n = posts(list), parts = LN.P[`K:${r.id}`] || partsOf(n, 1, sum(pts.filter(t => PT[t.type].join === 'kit' && (t.for || t.room) === r.id), Obj.kw)); let k = 0; if (list.length) now.P[`K:${r.id}`] = parts;
       list.forEach(t => { const i = Math.min(parts - 1, Math.floor(k / (n / parts))); k += Obj.posts(t); const key = `K:${r.id}:${i + 1}`; grp(key, 'sock', tr`Розетки: ${lower(r.t)}${parts > 1 ? ' ' + (i + 1) : ''}`, [r]).kit = true; put(key, t); });
     }
     // санузлы и улица
@@ -251,7 +267,8 @@ function makeGroups(p, links) {
     }
   }
   for (const u of p.ug) grp(u.id, u.kind, u.t, []).user = true;
-  for (const pt of p.pts) { if (!keyOf.has(pt.id)) continue; const key = pt.g && G.has(pt.g) ? pt.g : keyOf.get(pt.id); G.get(key).pts.push(pt); }
+  for (const pt of p.pts) { if (!keyOf.has(pt.id)) continue; const k0 = pt.g && G.has(pt.g) ? pt.g : keyOf.get(pt.id), to = Lines.to(p, k0), key = G.has(to) ? to : k0, g = G.get(key); g.pts.push(pt); if (key !== k0) { const q = G.get(k0); (g.from || (g.from = new Set())).add(k0); g.wet = g.wet || q.wet; g.kit = g.kit || q.kit; } }
+  for (const g of G.values()) if (g.from) g.t = mergedName(p, g);
   const rank = { light: 0, sock: 1, dev: 2 };
   const list = [...G.values()].filter(g => g.pts.length).sort((a, b) => rank[a.kind] - rank[b.kind] || p.floors.findIndex(f => f.id === a.pts[0].f) - p.floors.findIndex(f => f.id === b.pts[0].f) || (a.wet ? 1 : 0) - (b.wet ? 1 : 0) || (a.kit ? 1 : 0) - (b.kit ? 1 : 0));
   list.forEach((g, i) => { g.no = i + 1; g.f = g.pts[0].f; const o = p.gs[g.key]; if (o && o.t) g.t = o.t; g.ctl = ctlOf(p, g); g.imp = g.ctl === 'imp' ? circuits(p, g, links) : []; g.keep = o && o.keep != null ? !!o.keep : g.pts.some(t => KEEP.includes(t.type)); });

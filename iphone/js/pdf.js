@@ -69,14 +69,19 @@ function docLegend(d) {
 }
 const docSub = p => [p.name || kindT(p), p.client.addr, p.client.name].filter((x, i, a) => x && a.indexOf(x) === i).join('  ·  ');
 
+/** Смета для бумаг: сначала черновой, потом чистовой, в каждом работа и материалы подзаголовками. */
+function twoEst(p, e, rows) {
+  const all = Object.keys(TWO).map(k => { const f = l => l.filter(x => twoOf(x) === k), w = rows(f(e.work)), m = p.est.mat ? rows(f(e.mat)) : []; return [TWO[k], cash(sum(f(e.work), x => x.s) + (p.est.mat ? sum(f(e.mat), x => x.s) : 0)), [...(w.length && m.length ? [[tr`Работа`]] : []), ...w, ...(w.length && m.length ? [[tr`Материалы`]] : []), ...m]]; }).filter(x => x[2].length);
+  return all;
+}
 const DOCF = {
   client(p, c) {
     const d = newDoc(p, tr`Смета на электромонтаж`, docSub(p)), e = c.est, w = (DW - 2 * DM - 24) / 4; [[tr`Площадь`, tr`${num(rnd(Obj.area(p), 0.1))} м²`], [tr`Точек`, String(c.points)], [tr`Кабеля`, tr`${nf0.format(Math.ceil(c.cnt.total))} м`], [p.est.mat ? tr`Итого` : tr`Работа`, cash(e.total)]].forEach(([t, v], i) => d.box(DM + i * (w + 8), d.y, w, 42, t, v)); d.y += 54;
     for (const f of p.floors) { if (!Obj.rooms(p, f.id).length) continue; const h = planH(d, f.id, 400); d.need(h + 40); d.h(p.floors.length > 1 ? tr`План, ${lower(f.t)}` : tr`План`); docPlan(d, f.id, h, { c }); }
     docLegend(d);
     const rows = L => L.filter(x => !x.off && x.q > 0).map((x, i) => [i + 1, x.t, `${num(x.q)} ${x.u}`, nf0.format(x.p), nf0.format(x.s)]), cols = [['№', 22], [tr`Наименование`, 0], [tr`Количество`, 76, 'r'], [tr`Цена`, 62, 'r'], [tr`Сумма`, 76, 'r']];
-    d.h(tr`Работа`, cash(e.sw)); d.table(cols, rows(e.work), { bold: 4 }); if (p.est.mat) { d.h(tr`Материалы`, cash(e.sm)); d.table(cols, rows(e.mat), { bold: 4 }); }
-    d.need(120); d.y += 4; const tot = [[tr`Работа`, cash(e.sw)], ...(e.disc ? [[tr`Скидка ${num(p.est.disc)} %`, '− ' + cash(e.disc)]] : []), ...(p.est.mat ? [[tr`Материалы`, cash(e.sm)]] : []), ...(e.paid ? [[tr`Получено`, cash(e.paid)]] : [])], fin = [e.paid ? tr`Осталось оплатить` : tr`Итого`, cash(e.paid ? e.total - e.paid : e.total)], tx = DW - DM - Math.max(190, d.W(fin[0], 13, 800) + d.W(fin[1], 15, 800) + 16); for (const [t, v] of tot) { d.T(t, tx, d.y + 8, 10.5, DC.mut); d.T(v, DW - DM, d.y + 8, 10.5, DC.ink, 'right', 700); d.y += 17; } d.line(d.y + 1, tx); d.T(fin[0], tx, d.y + 16, 13, DC.ink, 'left', 800); d.T(fin[1], DW - DM, d.y + 16, 15, DC.pri, 'right', 800); d.y += 40;
+    const T_ = twoSum(p, e); for (const [h, r, L] of twoEst(p, e, rows)) { d.h(h, r); d.table(cols, L, { bold: 4 }); }
+    d.need(120); d.y += 4; const tot = [...(T_.rough && T_.finish ? Object.entries(TWO).map(([k, t]) => [e.disc ? `${t}, ${tr`со скидкой`}` : t, cash(T_[k])]) : []), [tr`Работа`, cash(e.sw)], ...(e.disc ? [[tr`Скидка ${num(p.est.disc)} %`, '− ' + cash(e.disc)]] : []), ...(p.est.mat ? [[tr`Материалы`, cash(e.sm)]] : []), ...(e.paid ? [[tr`Получено`, cash(e.paid)]] : [])], fin = [e.paid ? tr`Осталось оплатить` : tr`Итого`, cash(e.paid ? e.total - e.paid : e.total)], tx = DW - DM - Math.max(190, d.W(fin[0], 13, 800) + d.W(fin[1], 15, 800) + 16); for (const [t, v] of tot) { d.T(t, tx, d.y + 8, 10.5, DC.mut); d.T(v, DW - DM, d.y + 8, 10.5, DC.ink, 'right', 700); d.y += 17; } d.line(d.y + 1, tx); d.T(fin[0], tx, d.y + 16, 13, DC.ink, 'left', 800); d.T(fin[1], DW - DM, d.y + 16, 15, DC.pri, 'right', 800); d.y += 40;
     d.para(p.est.mat ? tr`Количество посчитано по плану. Цены на материалы могут измениться к дню покупки.` : tr`Количество посчитано по плану. Материалы заказчик покупает сам по отдельному списку.`, DM, DW - 2 * DM); d.need(50); d.y += 26; for (const [x, t] of [[DM, tr`Мастер`], [DW / 2 + 10, tr`Заказчик`]]) { d.T(t, x, d.y, 10, DC.mut); d.line(d.y + 5, x + 56, x + 236, '#8A95A2'); } return d;
   },
   master(p, c) {
@@ -105,7 +110,7 @@ const DOCF = {
   },
   shop(p, c) {
     const d = newDoc(p, tr`Материалы для электрики`, docSub(p)), g = d.g; d.para(tr`Кабель уже с запасом ${num(p.set.reserve)} %. Колонки «Цена» и «Сумма» оставлены для продавца.`, DM, DW - 2 * DM); d.y += 4;
-    d.table([['', 20], [tr`Наименование`, 0], [tr`Количество`, 80, 'r'], [tr`Цена`, 80, 'r'], [tr`Сумма`, 90, 'r']], PRICE_CATS.slice(1).flatMap(([k, t]) => { const l = c.est.mat.filter(x => !x.off && x.q > 0 && (x.cat === k || (k === 'dev' && x.extra))); return l.length ? [[t], ...l.map(x => [(a, y) => { g.strokeStyle = '#8A95A2'; g.lineWidth = .9; rr(g, a + 2, y + 4, 10, 10, 2.5); g.stroke(); }, x.t, `${num(x.q)} ${x.u}`, '', ''])] : []; }), { rh: 19, fs: 10.2, bold: 2 }); return d;
+    d.table([['', 20], [tr`Наименование`, 0], [tr`Количество`, 80, 'r'], [tr`Цена`, 80, 'r'], [tr`Сумма`, 90, 'r']], twoList(c.est.mat.filter(x => !x.off && x.q > 0)).flatMap(([, t, l]) => { return l.length ? [[t], ...l.map(x => [(a, y) => { g.strokeStyle = '#8A95A2'; g.lineWidth = .9; rr(g, a + 2, y + 4, 10, 10, 2.5); g.stroke(); }, x.t, `${num(x.q)} ${x.u}`, '', ''])] : []; }), { rh: 19, fs: 10.2, bold: 2 }); return d;
   },
   label(p, c) {
     const d = newDoc(p, tr`Наклейка на щит`, docSub(p)), g = d.g, P_ = c.panel, dash = (x, y, w, h) => { g.strokeStyle = '#8A95A2'; g.lineWidth = .7; g.setLineDash([4, 3]); g.strokeRect(x, y, w, h); g.setLineDash([]); }; d.para(tr`Печатайте в масштабе 100 %, без подгонки под лист: тогда полоски совпадут с автоматами. Вырезайте по пунктиру.`, DM, DW - 2 * DM); d.y += 6;

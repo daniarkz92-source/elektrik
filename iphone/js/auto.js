@@ -19,7 +19,7 @@ const Auto = {
       out: [['light', tr`Уличные светильники`, 1], ['sock', tr`Розетка IP44`, 1]],
     })[r.type] || [];
   },
-  isBed: r => /спал|детск|жатын|балалар|уктоо|балдар|yotoq|bolalar|yataq|uşaq|ննջա|մանկ/i.test(r.t),
+  isBed: r => /спал|детск|дзіцяч|жатын|балалар|уктоо|балдар|yotoq|bolalar|yataq|uşaq|ննջա|մանկ/i.test(r.t),
   defaults(p, r) { return Object.fromEntries(Auto.options(p, r).map(([k, , d]) => [k, !!d])); },
 
   /** Свободные куски стен без дверей (и без окон, если noWin), вокруг уже стоящих точек — отступ. */

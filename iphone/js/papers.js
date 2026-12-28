@@ -101,7 +101,7 @@ const PAPER = {
 /** Смета таблицами и итогом: приложение к договору и итоговый акт. */
 function estRows(p, e) {
   const cols = [['№', 22], [tr`Наименование`, 0], [tr`Количество`, 78, 'r'], [tr`Цена`, 62, 'r'], [tr`Сумма`, 78, 'r']], T = L => L.filter(x => !x.off && x.q > 0).map((x, i) => [i + 1, x.t, `${num(x.q)} ${x.u}`, nf0.format(x.p), nf0.format(x.s)]);
-  return [['h', tr`Работы`, cash(e.sw)], ['t', cols, T(e.work), { bold: 4 }], ...(p.est.mat ? [['h', tr`Материалы`, cash(e.sm)], ['t', cols, T(e.mat), { bold: 4 }]] : []), ['sum', [...(e.disc ? [[tr`Скидка ${num(p.est.disc)} %`, '− ' + cash(e.disc)]] : []), [tr`Итого`, cash(e.total), true]]]];
+  return [...twoEst(p, e, T).flatMap(([h, r, L]) => [['h', h, r], ['t', cols, L, { bold: 4 }]]), ['sum', [[tr`Работы`, cash(e.sw)], ...(p.est.mat ? [[tr`Материалы`, cash(e.sm)]] : []), ...(e.disc ? [[tr`Скидка ${num(p.est.disc)} %`, '− ' + cash(e.disc)]] : []), [tr`Итого`, cash(e.total), true]]]];
 }
 
 /** Лист бумаги для подписи: белый верх без заливки, внизу место для подписей на каждом листе. z — размер текста, dry — только посчитать листы. */
