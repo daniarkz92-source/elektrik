@@ -6,7 +6,7 @@ function boot(was) {
   if (booted) return; booted = true; restore();
   if (was && was.v === 1) { if (was.S) load(was.S); tab = VIEWS['tab_' + was.tab] ? was.tab : 'obj'; folder = FOLD[was.folder] ? was.folder : 'wait'; stack = (was.stack || []).filter(s => s && VIEWS[s.t] && (!s.id || proj(s.id))); }
   try { if (sessionStorage.getItem(LANG_KEY)) { sessionStorage.removeItem(LANG_KEY); stack = [{ t: 'settings' }]; } } catch (e) { }
-  Cloud.mark = Cloud.key(); try { render(); } catch (e) { if (!stack.length) throw e; stack = []; tab = 'obj'; render(); } Cloud.start(); Pics.start();
+  Cloud.mark = Cloud.key(); try { render(); } catch (e) { if (!stack.length) throw e; stack = []; tab = 'obj'; render(); } Cloud.start(); Pics.start(); Lic.start();
 }
 {
   const hot = window.claude?.hot; // страницу обновили, пока она открыта: передаём, где стоял мастер

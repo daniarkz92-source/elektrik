@@ -162,11 +162,16 @@ const midSw = (p, l) => l.map(t => { const a = Obj.pos(p, t); return [sum(l, x =
 /** Расстояние от точки до края ванны, душа или трубы, м. */
 function distMark(b, q) { const t = PT[b.type], w = (b.rot ? t.d : t.w) / 2, h = (b.rot ? t.w : t.d) / 2; return hyp(Math.max(0, Math.abs(q.x - b.x) - w), Math.max(0, Math.abs(q.y - b.y) - h)); }
 const SEV = { bad: 0, warn: 1, info: 2 };
+/** Имя замечания: правило и место. Номера групп меняются, поэтому группа называется своим ключом. */
+const issKey = (p, x) => [x.id, x.go.pt || x.go.room || x.go.g || ''].join('|') + (x.fix && x.fix[1] + (x.fix[2] || '') || '');
 function runChecks(p, c) {
   const issues = [], ok = [];
   const V = x => typeof x === 'function' ? x() : x;
   for (const [id, t_, src_, f] of RULES) { const t = V(t_), src = V(src_), r = f(p, c); if (!r) continue; if (r.length) issues.push(...r.map(x => Object.assign({ id, src }, x))); else ok.push({ id, t, src }); }
-  issues.sort((a, b) => SEV[a.s] - SEV[b.s]); return { issues, ok, bad: issues.filter(x => x.s === 'bad').length, warn: issues.filter(x => x.s === 'warn').length };
+  issues.sort((a, b) => SEV[a.s] - SEV[b.s]); for (const x of issues) x.key = issKey(p, x);
+  // пропущенные мастером остаются внизу списка, но в счёт не идут
+  const all = issues.splice(0), K = p.skip || {}, skip = all.filter(x => K[x.key]); issues.push(...all.filter(x => !K[x.key]));
+  return { issues, skip, ok, bad: issues.filter(x => x.s === 'bad').length, warn: issues.filter(x => x.s === 'warn').length };
 }
 
 // ---------- количество работ и материалов ----------
@@ -178,8 +183,8 @@ function makeCounts(p, c) {
   for (const l of w.ctl) { add(kab, l.cab, l.len); if (l.seg.m !== 'wall') g16[16] += l.seg.plan; }
   for (const g of c.groups) if (g.ctl === 'cont' && g.segs[0]) add(kab, cabKey(3, 1.5), g.segs[0].len); // сигнал к контактору от терморегулятора или выключателя
   for (const l of w.lows) { add(lowm, 'c_' + l.cab, l.len); if (!l.seg.dir && l.seg.m !== 'wall') g16[16] += l.seg.plan * l.cnt; }
-  const eqw = new Map(), M_ = Eq.main(p); for (const e of w.eq) { add(eqw, 'c_1x' + Eq.up, e.len); const on = e.items.filter(x => x.on); add(eqw, 'c_1x' + Eq.s, sum(on, x => x.len)); add(W, 'w_kup', 1); add(W, 'w_eq', on.length); add(M, 'm_kup', 1); boxes++; add(M, 'm_clamp', on.filter(x => x.clamp).length); add(M, 'm_lug', 2 * on.length + 2); }
-  if (M_.on) { const on = M_.items.filter(x => x.on); add(eqw, 'c_1x' + M_.s, sum(on, x => x.len)); add(eqw, 'c_1x' + M_.pen, M_.ground.len); add(W, 'w_gzsh', 1); add(W, 'w_eq', on.length + 1); add(M, 'm_gzsh', 1); add(M, 'm_clamp', on.filter(x => x.clamp).length); add(M, 'm_lug', 2 * on.length + 2); }
+  const eqw = new Map(), M_ = Eq.main(p); for (const e of w.eq) { add(eqw, 'c_1x' + Eq.upS(e.pt), e.len); const on = e.items.filter(x => x.on); for (const x of on) add(eqw, 'c_1x' + x.s, x.len); add(W, 'w_kup', 1); add(W, 'w_eq', on.length); add(M, 'm_kup', 1); boxes++; add(M, 'm_clamp', on.filter(x => x.clamp).length); add(M, 'm_lug', 2 * on.length + 2); }
+  if (M_.on) { const on = M_.items.filter(x => x.on); for (const x of on) add(eqw, 'c_1x' + x.s, x.len); add(eqw, 'c_1x' + M_.pen, M_.ground.len); add(W, 'w_gzsh', 1); add(W, 'w_eq', on.length + 1); add(M, 'm_gzsh', 1); add(M, 'm_clamp', on.filter(x => x.clamp).length); add(M, 'm_lug', 2 * on.length + 2); }
   for (const e of w.eq) if (e.seg && e.seg.m !== 'wall') g16[16] += e.seg.plan;
   const inS = SECT.find(x => PAIR[x] >= c.panel.main) || 25; if (w.panel) add(kab, cabKey(S_.ph === 3 ? 5 : 3, inS), S_.inLen);
   const k = 1 + S_.reserve / 100, total = sum([...kab.values()]) + sum([...lowm.values()]) + sum([...eqw.values()]);
@@ -216,7 +221,7 @@ function makeEstimate(p, c, prices) {
   const known = id => { const [b, tag] = id.split('|'), br = p.set.brand, x = br && prices.get(`${b}:${br}`) || prices.get(b); return x ? { ...x, pid: x.id, t: x.t + (tag ? (/^[A-D]\d/.test(tag) ? ' ' : ', ') + tag + (b[0] === 'd' ? `, ${tr`30 мА`}` : '') : '') + (x.brand ? ', ' + BRANDS[x.brand][0] : '') } : { t: id, pid: id, u: tr`шт`, p: 0, cat: 'panel' }; };
   const E = p.est, line = kind => ([id, q]) => { const x = known(id), qq = E.q[id] != null ? E.q[id] : rnd(q, 0.1), pr = E.p[id] != null ? E.p[id] : x.p; return { id, pid: x.pid, kind, cat: x.cat, t: x.t, u: x.u, q: qq, q0: rnd(q, 0.1), p: pr, p0: x.p, s: E.off[id] ? 0 : coin(qq * pr), off: !!E.off[id], c: E.c?.[id] }; };
   const ord = [...prices.keys()], tagN = id => { const m = /\|\D*(\d+)/.exec(id); return m ? +m[1] : 0; }, srt = l => l.sort((a, b) => ord.indexOf(a.pid) - ord.indexOf(b.pid) || tagN(a.id) - tagN(b.id));
-  const ex = k => E.extra.filter(x => x.kind === k).map(x => ({ id: x.id, kind: k, t: x.t, u: x.u || tr`шт`, q: x.q, q0: x.q, p: x.p, p0: x.p, s: coin(x.q * x.p), extra: true, c: x.c, cat: k === 'work' ? 'work' : 'dev' }));
+  const ex = k => E.extra.filter(x => x.kind === k).map(x => ({ id: x.id, kind: k, t: x.t, u: x.u || tr`шт`, q: x.q, q0: x.q, p: x.p, p0: x.p, s: coin(x.q * x.p), extra: true, eq: x.eq, c: x.c, cat: k === 'work' ? 'work' : 'dev' }));
   const work = srt([...c.cnt.W].map(line('work'))).concat(ex('work')), mat = srt([...c.cnt.M].map(line('mat'))).concat(ex('mat'));
   const sw = sum(work, x => x.s), sm = sum(mat, x => x.s), disc = coin(sw * (E.disc || 0) / 100);
   return { work, mat, sw, sm, disc, total: sw - disc + (E.mat ? sm : 0), paid: sum(p.pays, x => x.sum) };

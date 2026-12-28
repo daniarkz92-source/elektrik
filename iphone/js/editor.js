@@ -214,10 +214,11 @@ const Ed = {
     if (d.wall) {
       const r = room || Obj.roomAt(p, Ed.f, m) || (Ed.nearWall(m, t.room) || {}).r || Obj.room(p, t.room); if (!r) return G; const n = Geo.nearWall(r.pts, m), L = Geo.wall(r.pts, n.i), F = Geo.frame(r.pts, n.i); let u = n.u, s = null; const c = [[L / 2, 1]];
       for (const x of p.pts) if (x !== t && x.f === t.f) { const q = Obj.pos(p, x); if (x.room === r.id && x.wall === n.i) c.push([x.u, 0]); else if (x.room === r.id || x.wall != null) { const v = (q.x - F.a.x) * F.dx + (q.y - F.a.y) * F.dy; if (v > 0 && v < L && x.room === r.id) c.push([v, 0]); } }
-      const fr = Frames.snap(p, [t], r.id, n.i, n.u, Obj.z(p, { ...t, f: r.f }), Math.max(0.1, 14 / Ed.V.s)); // рядом рамка на той же высоте — встаём в неё
+      const fr = Frames.snap(p, [t], r.id, n.i, n.u, Obj.z(p, { ...t, f: r.f }), Math.max(0.1, 14 / Ed.V.s), 0.031, true); // рядом рамка на той же высоте — встаём в неё
       if (fr) { t.room = r.id; t.wall = n.i; t.f = r.f; t.u = fr.u; const w = Frames.posts(t) * POST / 2; if (fr.u - w > 0 && fr.u + w < L) { t.u = rnd(fr.u, 0.001); const q = Obj.pos(p, t); t.x = rnd(q.x, 0.001); t.y = rnd(q.y, 0.001); return G; } }
       for (const [v] of c) if (Math.abs(v - u) < sn && (s == null || Math.abs(v - u) < Math.abs(s - u))) s = v; u = s != null ? s : rnd(u, 0.05);
       for (const o of Obj.doors(p, r)) if (o.wall === n.i && o.o.kind !== 'win' && Math.abs(o.u - u) < o.w / 2 + 0.08) u = o.u + (u < o.u && o.u - o.w / 2 > 0.2 || o.u + o.w / 2 > L - 0.2 ? -1 : 1) * (o.w / 2 + 0.15);
+      if (Frames.can(t)) { const z = Obj.z(p, { ...t, f: r.f }), k = Frames.posts(t); for (const f of Frames.of({ ...p, pts: p.pts.filter(x => x !== t) })) { const w = (k + 1) / 2 * POST; if (f.v && f.room === r.id && f.wall === n.i && Math.abs(f.z - z) < (f.n + 1) / 2 * POST - 0.01 && Math.abs(f.u - u) < w) { u = f.u + (n.u < f.u && f.u - w - k * POST / 2 > 0.05 || f.u + w + k * POST / 2 > L - 0.05 ? -1 : 1) * (w + 0.05); s = null; } } } // на вертикальную рамку не ложимся, встаём рядом
       t.room = r.id; t.wall = n.i; t.u = rnd(clamp(u, 0.05, Math.max(0.05, L - 0.05))); const q = Obj.pos(p, t); t.x = rnd(q.x); t.y = rnd(q.y); t.f = r.f; if (s != null) { const a = Geo.at(r.pts, n.i, u, 0), b = Geo.at(r.pts, n.i, u, 40), h = Geo.bounds(r.pts); G.push([a, P(clamp(b.x, h.x0, h.x1), clamp(b.y, h.y0, h.y1))]); }
     } else if (d.cat === 'mark') {
       const r = room || Obj.roomAt(p, Ed.f, m); t.x = rnd(m.x); t.y = rnd(m.y); if (r) { t.room = r.id; const b = Geo.bounds(r.pts), w = (t.rot ? d.d : d.w) / 2, h = (t.rot ? d.w : d.d) / 2, e = 0.18; for (const [v, k] of [[b.x0 + w + .02, 'x'], [b.x1 - w - .02, 'x'], [b.y0 + h + .02, 'y'], [b.y1 - h - .02, 'y']]) if (Math.abs(t[k] - v) < e || (v > (k === 'x' ? (b.x0 + b.x1) / 2 : (b.y0 + b.y1) / 2) ? t[k] > v : t[k] < v)) t[k] = rnd(v); }
@@ -228,16 +229,16 @@ const Ed = {
   },
   /** Двигать рамку целиком: вдоль стены или на другую стену. */
   moveFrame(l, m) {
-    const p = Ed.p, r = Obj.roomAt(p, Ed.f, m) || (Ed.nearWall(m, l[0].room) || {}).r || Obj.room(p, l[0].room), n = Geo.nearWall(r.pts, m), L = Geo.wall(r.pts, n.i); if (sum(l, Frames.posts) * POST > L) return [];
-    let u = rnd(n.u, 0.05); for (const o of Obj.doors(p, r)) if (o.wall === n.i && o.o.kind !== 'win' && Math.abs(o.u - u) < o.w / 2 + 0.08) u = o.u + (u < o.u && o.u - o.w / 2 > 0.2 || o.u + o.w / 2 > L - 0.2 ? -1 : 1) * (o.w / 2 + 0.05 + sum(l, Frames.posts) * POST / 2);
-    const s = Frames.snap(p, l, r.id, n.i, n.u, Obj.z(p, l[0]), Math.max(0.1, 14 / Ed.V.s)); for (const t of l) { t.room = r.id; t.wall = n.i; t.f = r.f; } Frames.lay(p, l, s ? s.u : u); return [];
+    const p = Ed.p, r = Obj.roomAt(p, Ed.f, m) || (Ed.nearWall(m, l[0].room) || {}).r || Obj.room(p, l[0].room), n = Geo.nearWall(r.pts, m), L = Geo.wall(r.pts, n.i), v = l.every(t => t.vt) ? 1 : 0, w = v ? POST : sum(l, Frames.posts) * POST; if (w > L) return [];
+    let u = rnd(n.u, 0.05); for (const o of Obj.doors(p, r)) if (o.wall === n.i && o.o.kind !== 'win' && Math.abs(o.u - u) < o.w / 2 + 0.08) u = o.u + (u < o.u && o.u - o.w / 2 > 0.2 || o.u + o.w / 2 > L - 0.2 ? -1 : 1) * (o.w / 2 + 0.05 + w / 2);
+    const s = !v && Frames.snap(p, l, r.id, n.i, n.u, Obj.z(p, l[0]), Math.max(0.1, 14 / Ed.V.s), 0.031, true); for (const t of l) { t.room = r.id; t.wall = n.i; t.f = r.f; } Frames.lay(p, l, s ? s.u : u, v); return [];
   },
   /** Сказать, что точка встала в общую рамку. */
   sayFrame(t, was) { const F = Frames.at(Ed.p, t); if (F && F.pts.length > was) toast(tr`Общая рамка: ${cnt(F.n, tr`пост`, 'поста', 'постов')}`); },
   /** Изменить точку, не разорвав рамку: соседи подвинутся. Возвращает false, если рамка вышла бы длиннее пяти постов. */
   inFrame(t, f) {
-    const p = Ed.p, F = Frames.at(p, t); if (!F || F.pts.length < 2) { f(); return true; } const left = F.u - F.n * POST / 2, was = clone(t); f(); const l = F.pts.filter(x => p.pts.includes(x)), n = sum(l, Frames.posts);
-    if (n > FRMAX) { for (const k in t) delete t[k]; Object.assign(t, was); toast(tr`В рамке не больше ${FRMAX} постов`); return false; } if (l.every(Frames.can)) Frames.lay(p, l, left + n * POST / 2); return true;
+    const p = Ed.p, F = Frames.at(p, t); if (!F || F.pts.length < 2) { f(); return true; } const left = F.u - F.n * POST / 2, up = F.z + F.n * POST / 2, was = clone(t); f(); const l = F.pts.filter(x => p.pts.includes(x)), n = sum(l, Frames.posts);
+    if (n > FRMAX) { for (const k in t) delete t[k]; Object.assign(t, was); toast(tr`В рамке не больше ${FRMAX} постов`); return false; } if (l.length && l.every(Frames.can)) { if (F.v && n > 1) Frames.lay(p, l, F.u, 1, up - n * POST / 2); else Frames.lay(p, l, F.v ? F.u : left + n * POST / 2); } return true;
   },
   toggleLink(lamp) {
     const p = Ed.p, a = Ed.arm, sw = by(p.pts, a.sw), c = calc(p), mine = mates(p, c.links, sw).slice(); if (!mine.includes(sw)) mine.push(sw);
