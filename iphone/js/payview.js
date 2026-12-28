@@ -35,9 +35,9 @@ const tickBox = on => `<span style="width:26px;height:26px;border-radius:9px;fle
 const stPick = (p, e) => Object.entries(STAGES).filter(([k]) => k !== 'mat' || p.est.mat).map(([k, [t, d]]) => { const q = stageCalc({ ...p, stages: makeStages(k), pays: [] }, e).list; return `<button class="card tap stack" data-a="stPreset" data-s="set:${k}" data-k="${k}"><div><b>${t}</b><br><span class="sm">${d}</span></div><div class="col" style="gap:4px">${q.map(x => `<span class="row"><span class="f1 sm" style="color:var(--ink)">${x.s.t}</span><b class="num nw">${money(x.sum)}</b></span>`).join('')}</div></button>`; }).join('');
 const stageOf = id => by(cp().stages, id);
 /** Текст заказчику: этап готов или нужен аванс. */
-function stageText(p, x) { const n = p.client.name && !p.demo ? ', ' + p.client.name.split(' ')[0] : '', sum_ = nf0.format(Math.round(x.left)) + ' ' + S.settings.cur; return x.s.pre ? `Здравствуйте${n}! Чтобы начать работы, нужна оплата «${x.s.t}»: ${sum_}. После неё закупаю материалы и выхожу на объект.` : `Здравствуйте${n}! Этап «${x.s.t}» готов, можно принимать работу. К оплате ${sum_}.`; }
+function stageText(p, x) { const n = p.client.name && !p.demo ? ', ' + p.client.name.split(' ')[0] : '', sum_ = sumTxt(x.left); return x.s.pre ? `Здравствуйте${n}! Чтобы начать работы, нужна оплата «${x.s.t}»: ${sum_}. После неё закупаю материалы и выхожу на объект.` : `Здравствуйте${n}! Этап «${x.s.t}» готов, можно принимать работу. К оплате ${sum_}.`; }
 function sendText(p, t) {
-  const ph = (p.client.phone || '').replace(/\D/g, '').replace(/^8/, '7');
+  const ph = telFull(p.client.phone);
   sheet(`${shHead('Сообщение заказчику', ph ? 'Откроется WhatsApp, отправите сами.' : 'Телефона заказчика нет: скопируйте текст.')}<textarea class="in" id="mT" style="min-height:130px">${esc(t)}</textarea>${ph ? `<button class="btn p" data-s="wa">Открыть WhatsApp</button>` : ''}<button class="btn ${ph ? '' : 'p'}" data-s="copy">${I.copy}Скопировать</button>`, (k, close, box) => { const v = $('#mT', box).value; close(); if (k === 'copy') return copyText(v); openLink(`https://wa.me/${ph}?text=${encodeURIComponent(v)}`); });
 }
 const keepY = f => { const y = scrollY; f(); render(); scrollTo(0, y); };

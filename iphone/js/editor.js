@@ -6,16 +6,22 @@ const Ed = {
   p: null, f: 'f1', mode: 'pts', V: null, sel: null, arm: null, cat: 'sock', group: null, hist: [], redo: [], lay: [], drag: null, cv: null, last: 'room',
 
   // ---------- открыть, закрыть, история ----------
+  /** Взять объект в работу: история правок общая для плана и развёрток. */
+  load(p) { if (Ed.p !== p) Object.assign(Ed, { p, f: p.floors[0].id, V: null, sel: null, arm: null, group: null, hist: [], redo: [] }); if (!p.lines && p.pts.length) Lines.keep(p); Ed.snap0 = Ed.shot(); },
   open(s) {
-    const p = proj(s.id); if (Ed.p !== p) { Object.assign(Ed, { p, f: p.floors[0].id, V: null, sel: null, arm: null, group: null, hist: [], redo: [] }); }
+    const p = proj(s.id); Ed.load(p);
     if (s.mode) { Ed.mode = s.mode; s.mode = null; Ed.sel = Ed.arm = null; } if (s.sel) { Ed.focus(s.sel); s.sel = null; } if (!by(p.floors, Ed.f)) Ed.f = p.floors[0].id;
-    Ed.snap0 = Ed.shot(); Ed.view();
+    Ed.view();
   },
   close() { Ed.sel = Ed.arm = Ed.drag = null; },
-  shot: () => { const { rooms, opens, pts, floors, gs, ug } = Ed.p; return JSON.stringify({ rooms, opens, pts, floors, gs, ug }); },
+  shot: () => { const { rooms, opens, pts, floors, gs, ug, lines } = Ed.p; return JSON.stringify({ rooms, opens, pts, floors, gs, ug, lines: lines || null }); },
   /** Запомнить изменение: история, пересчёт, перерисовка. */
-  commit() { const n = Ed.shot(); if (n !== Ed.snap0) { Ed.hist.push(Ed.snap0); if (Ed.hist.length > 80) Ed.hist.shift(); Ed.redo = []; Ed.snap0 = n; touch(Ed.p); } Ed.bar(); Ed.dock(); Ed.draw(); },
-  step(from, to) { if (!from.length) return; to.push(Ed.snap0); Ed.snap0 = from.pop(); Object.assign(Ed.p, JSON.parse(Ed.snap0)); if (!by(Ed.p.floors, Ed.f)) Ed.f = Ed.p.floors[0].id; Ed.sel = null; touch(Ed.p); Ed.bar(); Ed.dock(); Ed.draw(); },
+  commit() { Ed.save(); Ed.bar(); Ed.dock(); Ed.draw(); },
+  save() {
+    if (Ed.shot() !== Ed.snap0) { const old = Calc.memo.get(Ed.p.id)?.c, ln = c => c.groups.filter(g => g.kind !== 'dev' && !/^U:/.test(g.key)); Lines.keep(Ed.p); if (old && ln(old).length) { const was = new Set(ln(old).map(g => g.key)), add = makeGroups(Ed.p, makeLinks(Ed.p)).filter(g => g.kind !== 'dev' && !/^U:/.test(g.key) && !was.has(g.key)); if (add.length) setTimeout(() => toast(`В щите новая линия: ${lower(add[0].t)}`), 60); } } // линия появилась не просто так: сказать об этом
+    const n = Ed.shot(); if (n !== Ed.snap0) { Ed.hist.push(Ed.snap0); if (Ed.hist.length > 80) Ed.hist.shift(); Ed.redo = []; Ed.snap0 = n; touch(Ed.p); }
+  },
+  step(from, to) { if (!from.length) return; to.push(Ed.snap0); Ed.snap0 = from.pop(); Object.assign(Ed.p, JSON.parse(Ed.snap0)); if (!by(Ed.p.floors, Ed.f)) Ed.f = Ed.p.floors[0].id; Ed.sel = null; touch(Ed.p); if (cur()?.t === 'elev') return render(); Ed.bar(); Ed.dock(); Ed.draw(); },
   focus(sel) { const pt = by(Ed.p.pts, sel.pt), r = by(Ed.p.rooms, sel.room || (pt && pt.room)); if (pt) { Ed.mode = 'pts'; Ed.f = pt.f; Ed.sel = pt.id; Ed.cat = ptCat(pt); } else if (r) { Ed.mode = sel.mode || 'pts'; Ed.f = r.f; Ed.sel = r.id; } if (sel.group) { Ed.mode = 'wires'; Ed.group = sel.group; const g = calc(Ed.p).groups.find(x => x.key === sel.group); if (g) Ed.f = g.f; } if (sel.cat) { Ed.mode = 'pts'; Ed.cat = sel.cat; } Ed.V = null; },
   obj: () => { const p = Ed.p, id = Ed.sel; if (!id) return null; let o = by(p.pts, id); if (o) return { k: ptCat(o) === 'mark' ? 'mark' : 'pt', o }; o = by(p.opens, id); if (o) return { k: 'open', o }; o = by(p.rooms, id); return o ? { k: 'room', o } : null; },
 
@@ -86,13 +92,13 @@ const Ed = {
   hitOpen(q) { const m = toM(Ed.V, q); let b = null; for (const o of Ed.p.opens) { const r = Obj.room(Ed.p, o.room); if (!r || r.f !== Ed.f) continue; const n = Geo.near(Geo.at(r.pts, o.wall, o.u - o.w / 2, -.07), Geo.at(r.pts, o.wall, o.u + o.w / 2, -.07), m); if (n.d * Ed.V.s < 16 && (!b || n.d < b[0])) b = [n.d, o]; } return b && b[1]; },
   tap(q) {
     const a = Ed.arm, m = toM(Ed.V, q), p = Ed.p;
-    if (a && a.k === 'pt') { const near = Ed.hitPt(q, 13); if (near) { Ed.sel = near.id; Ed.arm = null; Ed.cat = ptCat(near); } else { const t = Ed.put(a.type, m); if (!t) return toast('Нажмите внутри комнаты'); navigator.vibrate?.(12); Ed.sel = null; } return Ed.commit(); }
+    if (a && a.k === 'pt') { const near = Ed.hitPt(q, 13); if (near) { Ed.sel = near.id; Ed.arm = null; Ed.cat = ptCat(near); } else { const t = Ed.put(a.type, m); if (!t) return toast('Нажмите внутри комнаты'); navigator.vibrate?.(12); Ed.sel = null; Ed.commit(); return Ed.sayFrame(t, 1); } return Ed.commit(); }
     if (a && a.k === 'open') { const o = Ed.putOpen(a.kind, m); if (!o) return toast('Нажмите ближе к стене'); Ed.sel = o.id; Ed.arm = null; return Ed.commit(); }
     if (a && a.k === 'link') { const t = Ed.hitPt(q); if (t && isLamp(t)) Ed.toggleLink(t); return; }
     if (a && a.k === 'draw') return toast('Проведите пальцем: от угла к углу комнаты');
     if (Ed.mode === 'rooms') { const d = (Ed.dims || []).find(d => hyp(d.x - q.x, d.y - q.y) < 22); if (d) return Ed.askWall(d.r, d.i); const o = Ed.hitOpen(q), r = Obj.roomAt(p, Ed.f, m); Ed.sel = o ? o.id : r ? (Ed.sel === r.id ? null : r.id) : null; }
     else if (Ed.mode === 'pts') { const t = Ed.hitPt(q) || Ed.hitMark(q), r = Obj.roomAt(p, Ed.f, m); if (t) { Ed.sel = t.id; Ed.cat = ptCat(t); } else Ed.sel = r && Ed.sel !== r.id && !Ed.obj() ? r.id : null; }
-    else { const t = Ed.hitPt(q), c = calc(p), g = t && (c.byPt.get(t.id) || c.w.lows.find(l => l.pt === t) || c.w.ctl.find(l => l.pt === t)); Ed.group = g ? (Ed.group === g.key ? null : g.key) : null; }
+    else { const t = Ed.hitPt(q), c = calc(p), g = t && (c.byPt.get(t.id) || c.w.lows.find(l => l.pt === t) || c.w.ctl.find(l => l.pt === t) || c.w.eq.find(l => l.pt === t)); Ed.group = g ? (Ed.group === g.key ? null : g.key) : null; }
     Ed.dock(); Ed.draw(); Ed.reveal();
   },
   /** Если выбранное ушло под нижнюю панель — подвинуть план. */
@@ -107,7 +113,7 @@ const Ed = {
       const r = Obj.roomAt(p, Ed.f, m); if (r && (Ed.sel === r.id)) { Ed.drag = { k: 'room', r, m, from: clone(r.pts), free: p.pts.filter(t => t.room === r.id && t.wall == null).map(t => [t, t.x, t.y]) }; return 'room'; }
       return 'pan';
     }
-    const t = Ed.hitPt(q, 26) || Ed.hitMark(q); if (t && !(Ed.arm && !mouse) && (mouse || Ed.sel === t.id)) { Ed.sel = t.id; const s = Obj.pos(p, t); Ed.drag = { k: 'pt', t, m, from: P(s.x, s.y), was: { room: t.room, wall: t.wall, u: t.u, x: t.x, y: t.y } }; Ed.dock(); return 'pt'; }
+    const t = Ed.hitPt(q, 26) || Ed.hitMark(q); if (t && !(Ed.arm && !mouse) && (mouse || Ed.sel === t.id)) { Ed.sel = t.id; const s = Obj.pos(p, t), F = Frames.at(p, t); Ed.drag = { k: 'pt', t, fr: F && F.pts.length > 1 ? F.pts : null, m, from: P(s.x, s.y), was: { room: t.room, wall: t.wall, u: t.u, x: t.x, y: t.y } }; Ed.dock(); return 'pt'; }
     return 'pan';
   },
   move(q) {
@@ -116,12 +122,12 @@ const Ed = {
     if (d.k === 'room') { const b0 = Geo.bounds(d.from), S_ = Ed.edges(d.r), pick = (a, b, L) => { let best = null; for (const v of L) for (const e of [a, b]) { const k = v - e; if (Math.abs(k) < sn * 1.5 && (!best || Math.abs(k) < Math.abs(best))) best = k; } return best; }; let dx = m.x - d.m.x, dy = m.y - d.m.y; const kx = pick(b0.x0 + dx, b0.x1 + dx, S_.x), ky = pick(b0.y0 + dy, b0.y1 + dy, S_.y); dx = kx != null ? dx + kx : rnd(dx, 0.05); dy = ky != null ? dy + ky : rnd(dy, 0.05); d.r.pts = Geo.move(d.from, dx, dy); for (const [t, x, y] of d.free) { t.x = rnd(x + dx); t.y = rnd(y + dy); } }
     if (d.k === 'wall') { const old = d.from.find(x => x[0] === d.r)[1], F = Geo.frame(old, d.i); let k = (m.x - d.m.x) * F.nx + (m.y - d.m.y) * F.ny; const ax = Math.abs(F.nx) > .99 ? 'x' : Math.abs(F.ny) > .99 ? 'y' : null, base = ax && F.a[ax]; if (ax) { const sg = F['n' + ax], S_ = Ed.edges(d.r, true), v = Ed.snapTo(base + k * sg, S_[ax], sn); k = (v - base) / sg; } else k = rnd(k, 0.01); Ed.shiftWall(d, k); }
     if (d.k === 'open') { const w = Ed.nearWall(m, d.o.room); if (w) { const L_ = Geo.wall(w.r.pts, w.i); if (L_ >= d.o.w + 0.04) { d.o.room = w.r.id; d.o.wall = w.i; d.o.u = clamp(rnd(w.u, 0.05), d.o.w / 2 + 0.02, L_ - d.o.w / 2 - 0.02); } } }
-    if (d.k === 'pt') { const to = P(d.from.x + m.x - d.m.x, d.from.y + m.y - d.m.y); d.guides = Ed.attach(d.t, PT[d.t.type].wall ? m : to); }
+    if (d.k === 'pt') { const to = P(d.from.x + m.x - d.m.x, d.from.y + m.y - d.m.y); d.guides = d.fr ? Ed.moveFrame(d.fr, m) : Ed.attach(d.t, PT[d.t.type].wall ? m : to); }
   },
   drop() {
     const d = Ed.drag; Ed.drag = null; if (!d) return;
     if (d.k === 'rect') { const r = d.rect; if (!r || r.x1 - r.x0 < 0.5 || r.y1 - r.y0 < 0.5) { Ed.draw(); return toast('Слишком маленькая комната'); } Ed.arm = null; return Ed.roomSheet(null, r); }
-    if (d.k === 'room' || d.k === 'wall') for (const r of p_rooms()) Ed.pullIn(r); Ed.commit();
+    if (d.k === 'room' || d.k === 'wall') for (const r of p_rooms()) Ed.pullIn(r); Ed.commit(); if (d.k === 'pt') Ed.sayFrame(d.t, d.fr ? d.fr.length : 1);
     function p_rooms() { return Obj.rooms(Ed.p, Ed.f); }
   },
   cancel() { if (Ed.drag) { Object.assign(Ed.p, JSON.parse(Ed.snap0)); Ed.drag = null; Ed.draw(); } },
@@ -208,6 +214,8 @@ const Ed = {
     if (d.wall) {
       const r = room || Obj.roomAt(p, Ed.f, m) || (Ed.nearWall(m, t.room) || {}).r || Obj.room(p, t.room); if (!r) return G; const n = Geo.nearWall(r.pts, m), L = Geo.wall(r.pts, n.i), F = Geo.frame(r.pts, n.i); let u = n.u, s = null; const c = [[L / 2, 1]];
       for (const x of p.pts) if (x !== t && x.f === t.f) { const q = Obj.pos(p, x); if (x.room === r.id && x.wall === n.i) c.push([x.u, 0]); else if (x.room === r.id || x.wall != null) { const v = (q.x - F.a.x) * F.dx + (q.y - F.a.y) * F.dy; if (v > 0 && v < L && x.room === r.id) c.push([v, 0]); } }
+      const fr = Frames.snap(p, [t], r.id, n.i, n.u, Obj.z(p, { ...t, f: r.f }), Math.max(0.1, 14 / Ed.V.s)); // рядом рамка на той же высоте — встаём в неё
+      if (fr) { t.room = r.id; t.wall = n.i; t.f = r.f; t.u = fr.u; const w = Frames.posts(t) * POST / 2; if (fr.u - w > 0 && fr.u + w < L) { t.u = rnd(fr.u, 0.001); const q = Obj.pos(p, t); t.x = rnd(q.x, 0.001); t.y = rnd(q.y, 0.001); return G; } }
       for (const [v] of c) if (Math.abs(v - u) < sn && (s == null || Math.abs(v - u) < Math.abs(s - u))) s = v; u = s != null ? s : rnd(u, 0.05);
       for (const o of Obj.doors(p, r)) if (o.wall === n.i && o.o.kind !== 'win' && Math.abs(o.u - u) < o.w / 2 + 0.08) u = o.u + (u < o.u && o.u - o.w / 2 > 0.2 || o.u + o.w / 2 > L - 0.2 ? -1 : 1) * (o.w / 2 + 0.15);
       t.room = r.id; t.wall = n.i; t.u = rnd(clamp(u, 0.05, Math.max(0.05, L - 0.05))); const q = Obj.pos(p, t); t.x = rnd(q.x); t.y = rnd(q.y); t.f = r.f; if (s != null) { const a = Geo.at(r.pts, n.i, u, 0), b = Geo.at(r.pts, n.i, u, 40), h = Geo.bounds(r.pts); G.push([a, P(clamp(b.x, h.x0, h.x1), clamp(b.y, h.y0, h.y1))]); }
@@ -218,11 +226,24 @@ const Ed = {
     }
     return G;
   },
+  /** Двигать рамку целиком: вдоль стены или на другую стену. */
+  moveFrame(l, m) {
+    const p = Ed.p, r = Obj.roomAt(p, Ed.f, m) || (Ed.nearWall(m, l[0].room) || {}).r || Obj.room(p, l[0].room), n = Geo.nearWall(r.pts, m), L = Geo.wall(r.pts, n.i); if (sum(l, Frames.posts) * POST > L) return [];
+    let u = rnd(n.u, 0.05); for (const o of Obj.doors(p, r)) if (o.wall === n.i && o.o.kind !== 'win' && Math.abs(o.u - u) < o.w / 2 + 0.08) u = o.u + (u < o.u && o.u - o.w / 2 > 0.2 || o.u + o.w / 2 > L - 0.2 ? -1 : 1) * (o.w / 2 + 0.05 + sum(l, Frames.posts) * POST / 2);
+    const s = Frames.snap(p, l, r.id, n.i, n.u, Obj.z(p, l[0]), Math.max(0.1, 14 / Ed.V.s)); for (const t of l) { t.room = r.id; t.wall = n.i; t.f = r.f; } Frames.lay(p, l, s ? s.u : u); return [];
+  },
+  /** Сказать, что точка встала в общую рамку. */
+  sayFrame(t, was) { const F = Frames.at(Ed.p, t); if (F && F.pts.length > was) toast(`Общая рамка: ${cnt(F.n, 'пост', 'поста', 'постов')}`); },
+  /** Изменить точку, не разорвав рамку: соседи подвинутся. Возвращает false, если рамка вышла бы длиннее пяти постов. */
+  inFrame(t, f) {
+    const p = Ed.p, F = Frames.at(p, t); if (!F || F.pts.length < 2) { f(); return true; } const left = F.u - F.n * POST / 2, was = clone(t); f(); const l = F.pts.filter(x => p.pts.includes(x)), n = sum(l, Frames.posts);
+    if (n > FRMAX) { for (const k in t) delete t[k]; Object.assign(t, was); toast(`В рамке не больше ${FRMAX} постов`); return false; } if (l.every(Frames.can)) Frames.lay(p, l, left + n * POST / 2); return true;
+  },
   toggleLink(lamp) {
-    const p = Ed.p, a = Ed.arm, sw = by(p.pts, a.sw), c = calc(p), mine = sw.type === 'swp' ? p.pts.filter(t => t.type === 'swp' && (c.links.get(t.id) || []).flat().sort().join() === c.links.get(sw.id).flat().sort().join() && c.links.get(sw.id).flat().length) : [sw]; if (!mine.includes(sw)) mine.push(sw);
+    const p = Ed.p, a = Ed.arm, sw = by(p.pts, a.sw), c = calc(p), mine = mates(p, c.links, sw).slice(); if (!mine.includes(sw)) mine.push(sw);
     // у остальных выключателей закрепить то, что уже есть, чтобы связи не перескочили
     for (const s of p.pts.filter(isSw)) if (!s.links) { s.links = {}; (c.links.get(s.id) || []).forEach((l, i) => l.forEach(id => { s.links[id] = i; })); }
-    const has = sw.links[lamp.id] === a.gang; for (const s of mine) { if (has) delete s.links[lamp.id]; else s.links[lamp.id] = a.gang; } if (!has) for (const s of p.pts.filter(isSw)) if (!mine.includes(s) && s.type !== 'swp') delete s.links[lamp.id]; Ed.commit();
+    const has = sw.links[lamp.id] === a.gang; for (const s of mine) { if (has) delete s.links[lamp.id]; else s.links[lamp.id] = a.gang; } if (!has) for (const s of p.pts.filter(isSw)) if (!mine.includes(s) && !isMulti(s)) delete s.links[lamp.id]; Ed.commit();
   },
 };
 VIEWS.plan = s => Ed.open(s);

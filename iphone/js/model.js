@@ -6,7 +6,7 @@ const newProject = o => Object.assign({
   id: uid(), name: '', kind: 'flat', status: 'wait', created: Date.now(), updated: Date.now(),
   client: { name: '', phone: '', addr: '', note: '' },
   set: { ph: 1, kw: 7, H: 2.7, hs: 0.3, hw: 0.9, hk: 1, wall: 'concrete', route: 'ceil', topo: 'loop', prot: 'rcd', reserve: 10, relay: true, fire: false, spd: false, over: false, spare: 20, inLen: 5, main: 0, gofra: true, meter: false, meterW: 0, brand: '' },
-  floors: [{ id: 'f1', t: '1 этаж' }], rooms: [], opens: [], pts: [], ug: [], gs: {}, pays: [], stages: [], photos: [], doc: {},
+  floors: [{ id: 'f1', t: '1 этаж' }], rooms: [], opens: [], pts: [], ug: [], lines: null, gs: {}, pays: [], stages: [], photos: [], doc: {},
   est: { q: {}, p: {}, off: {}, extra: [], disc: 0, mat: true },
 }, o);
 
@@ -22,7 +22,7 @@ const Obj = {
     const rm = new Set(p.rooms.map(r => r.id));
     p.opens = p.opens.filter(o => rm.has(o.room)); p.pts = p.pts.filter(t => PT[t.type] && fl.has(t.f));
     for (const t of p.pts) if (t.room && !rm.has(t.room)) { t.room = null; t.wall = null; }
-    p.gs = p.gs && typeof p.gs === 'object' ? p.gs : {}; p.doc = p.doc && typeof p.doc === 'object' ? p.doc : {}; p.photos = p.photos.filter(x => x && x.id); p.stages = p.stages.filter(s => s && s.id && s.t); for (const s of p.stages) { if (!Array.isArray(s.todo)) s.todo = []; if (!Array.isArray(s.cls)) s.cls = []; }
+    p.lines = p.lines && typeof p.lines === 'object' ? { S: { ...p.lines.S }, L: { ...p.lines.L }, P: { ...p.lines.P } } : null; p.gs = p.gs && typeof p.gs === 'object' ? p.gs : {}; p.doc = p.doc && typeof p.doc === 'object' ? p.doc : {}; p.photos = p.photos.filter(x => x && x.id); p.stages = p.stages.filter(s => s && s.id && s.t); for (const s of p.stages) { if (!Array.isArray(s.todo)) s.todo = []; if (!Array.isArray(s.cls)) s.cls = []; }
     return p;
   },
   room: (p, id) => by(p.rooms, id),
@@ -66,6 +66,48 @@ const Obj = {
   area: p => sum(p.rooms.filter(r => !ROOM[r.type].out), r => Geo.area(r.pts)),
 };
 
+// ---------- общие рамки ----------
+const POST = 0.071, FRMAX = 5; // между центрами соседних подрозетников, м; постов в самой длинной рамке
+const FRT = new Set(['sock', 'sockk', 'sw', 'swp', 'swx', 'btn', 'dim', 'bbtn', 'net', 'tv', 'mst', 'warm']);
+const Frames = {
+  can: t => FRT.has(t.type),
+  /** Сколько мест в рамке занимает точка: выключатель на три клавиши — это одно место. */
+  posts: t => isSock(t) || t.type === 'net' || t.type === 'tv' ? Obj.posts(t) : 1,
+  gap: (a, b) => (Frames.posts(a) + Frames.posts(b)) / 2 * POST,
+  /** Все рамки объекта: { pts — слева направо по ходу стены, n — постов, room, wall, u, z }. */
+  of(p) {
+    const W = new Map(), res = []; for (const t of p.pts) if (Frames.can(t) && t.room && t.wall != null) { const k = t.room + ':' + t.wall; W.set(k, [...(W.get(k) || []), t]); }
+    for (const l of W.values()) {
+      const left = l.map(t => ({ t, z: Obj.z(p, t) })).sort((a, b) => a.t.u - b.t.u);
+      while (left.length) {
+        const a = left.shift(), F = [a.t]; let n = Frames.posts(a.t), e = a.t;
+        for (;;) { const i = left.findIndex(b => Math.abs(b.z - a.z) < 0.031 && Math.abs(b.t.u - e.u - Frames.gap(e, b.t)) < 0.013 && n + Frames.posts(b.t) <= FRMAX); if (i < 0) break; e = left.splice(i, 1)[0].t; F.push(e); n += Frames.posts(e); }
+        res.push({ pts: F, n, room: a.t.room, wall: a.t.wall, z: a.z, u: (F[0].u - Frames.posts(F[0]) * POST / 2 + e.u + Frames.posts(e) * POST / 2) / 2 });
+      }
+    }
+    return res;
+  },
+  at: (p, t) => Frames.can(t) && t.wall != null ? Frames.of(p).find(f => f.pts.includes(t)) || null : null,
+  /** Поставить точки вплотную в одну рамку с серединой u. */
+  lay(p, pts, u) {
+    const r = Obj.room(p, pts[0].room), L = Geo.wall(r.pts, pts[0].wall), w = sum(pts, Frames.posts) * POST; let a = clamp(u, Math.min(w / 2 + 0.01, L / 2), Math.max(L - w / 2 - 0.01, L / 2)) - w / 2;
+    for (const t of pts) { const k = Frames.posts(t) * POST; t.u = rnd(a + k / 2, 0.001); a += k; const q = Obj.pos(p, t); t.x = rnd(q.x, 0.001); t.y = rnd(q.y, 0.001); }
+  },
+  /** К какой рамке прилипнут точки mv, если поставить их на стену у места u на высоте z: { f, side, u } или null. */
+  snap(p, mv, room, wall, u, z, tu, tz = 0.031) {
+    if (!mv.every(Frames.can)) return null; const n = sum(mv, Frames.posts); let best = null;
+    for (const f of Frames.of({ ...p, pts: p.pts.filter(t => !mv.includes(t)) })) {
+      if (f.room !== room || f.wall !== wall || Math.abs(f.z - z) > tz || f.n + n > FRMAX) continue;
+      for (const side of [-1, 1]) { const v = f.u + side * (f.n + n) / 2 * POST, d = Math.abs(v - u); if (d < tu && (!best || d < best.d)) best = { f, side, u: v, d }; }
+    }
+    return best;
+  },
+  /** Ближайшая рамка на той же стене, куда ещё войдёт эта. */
+  near(p, pts, max = 1.5) { const a = pts[0], c = (pts[0].u + pts[pts.length - 1].u) / 2; return Frames.snap(p, pts, a.room, a.wall, c, Obj.z(p, a), max, 0.45); },
+  /** Соединить с найденной рамкой: высота становится общей. */
+  join(p, pts, s) { for (const t of pts) { t.h = rnd(s.f.z, 0.001); if (t.room !== s.f.room || t.wall !== s.f.wall) { t.room = s.f.room; t.wall = s.f.wall; } } Frames.lay(p, s.side < 0 ? [...pts, ...s.f.pts] : [...s.f.pts, ...pts], s.f.u + s.side * sum(pts, Frames.posts) * POST / 2); },
+};
+
 // ---------- что включает каждый выключатель ----------
 /** Map: id выключателя → массив клавиш, в каждой — id светильников. */
 function makeLinks(p) {
@@ -84,7 +126,7 @@ function makeLinks(p) {
   rooms.sort((a, b) => auto.some(s => (s.for || s.room) === b.id) - auto.some(s => (s.for || s.room) === a.id));
   for (const r of rooms) {
     const list = lamps.filter(l => l.room === r.id && !taken.has(l.id)), cs = cand(r); if (!cs.length) continue;
-    const two = cs.filter(s => s.type === 'swp'), one = cs.filter(s => s.type !== 'swp'), main = two.length > 1 ? two : one.length ? [one[0]] : [cs[0]];
+    const two = cs.filter(s => s.type === 'swp' || s.type === 'swx'), btn = cs.filter(s => s.type === 'btn'), one = cs.filter(s => !isMulti(s)), main = two.length > 1 ? two : btn.length > 1 ? btn : one.length ? [one[0]] : [cs[0]];
     // бра — к ближайшему свободному выключателю, если он в комнате не один
     const free = cs.filter(s => !main.includes(s)); let rest = list;
     if (free.length) for (const l of list.filter(l => l.type === 'bra')) { const a = Obj.pos(p, l), s = free.map(s => { const b = Obj.pos(p, s); return [hyp(a.x - b.x, a.y - b.y), s]; }).sort((x, y) => x[0] - y[0])[0][1]; L.get(s.id)[0].push(l.id); rest = rest.filter(x => x !== l); used.set(s.id, r.id); }
@@ -101,7 +143,9 @@ function makeLinks(p) {
 
 // ---------- управление линией из щита ----------
 /** Импульсные реле работают от кнопок: диммер и датчик с ними не соединить. */
-const impOk = g => g.kind === 'light' && g.pts.some(isSw) && g.pts.every(t => !isSw(t) || t.type === 'sw' || t.type === 'swp');
+const impOk = g => g.kind === 'light' && g.pts.some(isSw) && g.pts.every(t => !isSw(t) || t.type === 'sw' || isMulti(t));
+/** Выключатели, которые включают те же светильники вместе с этим. */
+const mates = (p, links, s) => { const key = x => (links.get(x.id) || []).flat().sort().join(), k = key(s); return !k ? [s] : p.pts.filter(x => isSw(x) && key(x) === k && (x === s || (s.type === 'btn' ? x.type === 'btn' : isMulti(s) && isMulti(x) && x.type !== 'btn'))); };
 /** Чем управляется линия: '' — ничем, 'time' — реле времени, 'cont' — контактор, 'imp' — импульсные реле. */
 const ctlOf = (p, g) => { const k = (p.gs[g.key] || {}).ctl || ''; return k === 'imp' && !impOk(g) ? '' : k; };
 /** Цепи света линии: светильники, которые включаются вместе, и выключатели, которые это делают. */
@@ -120,44 +164,74 @@ const linked = (p, r) => { const o = new Set(Obj.doors(p, r).filter(d => d.o.kin
 const lower = s => s ? s[0].toLowerCase() + s.slice(1) : s;
 const roomNames = list => list.map(r => lower(r.t)).join(', ');
 
+// Линии щита запоминают свои комнаты: поставили ещё одну розетку — она встаёт на линию комнаты, а новых линий сама программа не добавляет.
+// p.lines: S — комната → линия розеток, L — комната → линия света (1 или 2), P — на сколько частей поделена линия
+const Lines = {
+  get: p => p.lines && typeof p.lines === 'object' ? p.lines : { S: {}, L: {}, P: {} },
+  /** Записать, как комнаты разошлись по линиям сейчас. */
+  keep(p) {
+    const o = Lines.get(p), n = { S: { ...o.S }, L: { ...o.L }, P: { ...o.P } }, ids = new Set(p.rooms.map(r => r.id)), M = makeGroups(p, makeLinks(p)).lines;
+    Object.assign(n.S, M.S); Object.assign(n.L, M.L); Object.assign(n.P, M.P); for (const k of ['S', 'L']) for (const id in n[k]) if (!ids.has(id)) delete n[k][id];
+    p.lines = n;
+  },
+  /** Разделить линию розеток: комнаты расходятся на две линии, одна комната делится пополам. */
+  split(p, g) {
+    Lines.keep(p); const L = p.lines, base = g.key.replace(/^([SK]:[^:]+).*$/, '$1');
+    if (g.kit) { L.P[base] = (L.P[base] || 1) + 1; return; }
+    const R = uniq(g.pts.filter(isSock).map(t => t.room)).map(id => ({ id, n: sum(g.pts.filter(t => t.room === id && isSock(t)), Obj.posts) })).sort((a, b) => b.n - a.n), used = new Set(Object.values(L.S));
+    if (R.length < 2) { L.P[base] = (L.P[base] || 1) + 1; return; }
+    const A = [], B = []; let a = 0, b = 0; for (const r of R) if (a <= b) { A.push(r); a += r.n; } else { B.push(r); b += r.n; } // комнаты поровну на две линии; прежнее имя остаётся у той, где главная комната
+    const mv = A.some(r => 'S:' + r.id === base) ? B : A, key = mv.map(r => 'S:' + r.id).find(k => !used.has(k)) || 'S:' + uid(); for (const r of mv) L.S[r.id] = key; delete L.P[base];
+  },
+  /** Забыть всё и распределить комнаты по линиям заново. */
+  reset(p) { delete p.lines; for (const t of p.pts) delete t.g; p.ug = []; },
+};
+
 function makeGroups(p, links) {
-  const G = new Map(), keyOf = new Map();
+  const G = new Map(), keyOf = new Map(), LN = Lines.get(p), now = { S: {}, L: {}, P: {} };
   const grp = (key, kind, t, rooms = []) => { if (!G.has(key)) G.set(key, { key, kind, t, rooms, pts: [] }); return G.get(key); };
   const put = (key, pt) => keyOf.set(pt.id, key);
   for (const fl of p.floors) {
     const f = fl.id, pts = p.pts.filter(t => t.f === f), rooms = Obj.rooms(p, f), many = p.floors.length > 1, tail = many ? `, ${fl.t}` : '';
     // свет
-    const light = pts.filter(t => isLamp(t) || isSw(t)), lit = rooms.filter(r => !ROOM[r.type].out && light.some(t => t.room === r.id && isLamp(t)));
-    const isOut = r => r && ROOM[r.type].out, via = r => r && r.type === 'balcony' && linked(p, r)[0] || r, split = lit.length > 3 && lit.some(r => r.type === 'room') && lit.some(r => r.type !== 'room');
-    const lkey = r0 => { const r = via(r0); return isOut(r) ? `L:${f}:o` : split && (!r || r.type !== 'room') ? `L:${f}:2` : `L:${f}:1`; };
+    const light = pts.filter(t => isLamp(t) || isSw(t) || isBell(t)), lit = rooms.filter(r => !ROOM[r.type].out && light.some(t => t.room === r.id && isLamp(t)));
+    const isOut = r => r && ROOM[r.type].out, via = r => r && r.type === 'balcony' && linked(p, r)[0] || r, fit2 = lit.length > 3 && lit.some(r => r.type === 'room') && lit.some(r => r.type !== 'room');
+    const kept = lit.filter(r => LN.L[r.id]), split = kept.length ? kept.some(r => LN.L[r.id] === 2) : fit2, part = r => !split ? 1 : r && LN.L[r.id] || (!r || r.type !== 'room' ? 2 : 1); // комната остаётся на своей линии света
+    const lkey = r0 => { const r = via(r0); return isOut(r) ? `L:${f}:o` : `L:${f}:${part(r)}`; }; for (const r of lit) now.L[r.id] = part(via(r));
     if (light.length) {
       const A = lit.filter(r => lkey(r) === `L:${f}:1`), B = lit.filter(r => lkey(r) === `L:${f}:2`);
       grp(`L:${f}:1`, 'light', split ? 'Освещение: ' + (A.length > 2 ? 'комнаты' : roomNames(A)) + tail : 'Освещение' + tail);
       if (split) grp(`L:${f}:2`, 'light', 'Освещение: ' + (B.length > 3 ? 'кухня, санузлы, коридор' : roomNames(B)) + tail);
-      if (light.some(t => isOut(Obj.room(p, t.room)))) grp(`L:${f}:o`, 'light', 'Освещение улицы' + tail);
+      if (light.some(t => !isBell(t) && isOut(Obj.room(p, t.room)))) grp(`L:${f}:o`, 'light', 'Освещение улицы' + tail);
     }
     const ofLamp = new Map(); for (const [s, K] of links) for (const g of K) for (const l of g) if (!ofLamp.has(s)) ofLamp.set(s, l);
-    for (const t of light) { let r = Obj.room(p, t.room); if (isSw(t)) { const l = by(p.pts, ofLamp.get(t.id)); if (l) r = Obj.room(p, l.room); } put(lkey(r), t); }
+    const bell = light.find(t => t.type === 'bell');
+    for (const t of light) { if (isBell(t)) { const r = Obj.room(p, (t.type === 'bbtn' && bell || t).room); put(isOut(r) && G.has(`L:${f}:1`) ? `L:${f}:1` : lkey(r), t); continue; } let r = Obj.room(p, t.room); if (isSw(t)) { const l = by(p.pts, ofLamp.get(t.id)); if (l) r = Obj.room(p, l.room); } put(lkey(r), t); }
     // розетки комнат
     const socks = pts.filter(isSock), of = r => socks.filter(t => t.room === r.id), posts = l => sum(l, Obj.posts);
-    const big = rooms.filter(r => ['room', 'garage', 'tech'].includes(r.type) && of(r).length).map(r => ({ rooms: [r], n: posts(of(r)) }));
+    const big = []; for (const r of rooms) if (LN.S[r.id] && of(r).length && !['kitchen', 'bath', 'wc', 'out'].includes(r.type)) { const g = big.find(g => g.key === LN.S[r.id]); if (g) { g.rooms.push(r); g.n += posts(of(r)); } else big.push({ key: LN.S[r.id], rooms: [r], n: posts(of(r)) }); }
+    for (const g of big) g.rooms.sort((a, b) => ('S:' + b.id === g.key) - ('S:' + a.id === g.key)); const fresh = r => of(r).length && !LN.S[r.id];
+    for (const r of rooms.filter(r => ['room', 'garage', 'tech'].includes(r.type) && fresh(r))) {
+      const n = posts(of(r)), c = Geo.center(r.pts), g = r.type === 'room' && big.filter(g => g.key && g.rooms[0].type === 'room' && g.n + n <= 8).map(g => [Math.min(...g.rooms.map(q => { const a = Geo.center(q.pts); return hyp(a.x - c.x, a.y - c.y); })), g]).sort((a, b) => a[0] - b[0])[0]; // новая комната сначала ищет место на готовой линии
+      if (g) { g[1].rooms.push(r); g[1].n += n; } else big.push({ rooms: [r], n });
+    }
     for (let again = true; again;) {
       again = false; let best = null;
-      for (const a of big) for (const b of big) if (a !== b && a.rooms.length === 1 && b.rooms.length === 1 && a.rooms[0].type === 'room' && b.rooms[0].type === 'room' && big.indexOf(a) < big.indexOf(b) && a.n + b.n <= 8) { const A = Geo.center(a.rooms[0].pts), B = Geo.center(b.rooms[0].pts), d = hyp(A.x - B.x, A.y - B.y); if (!best || d < best[0]) best = [d, a, b]; }
+      for (const a of big) for (const b of big) if (a !== b && !a.key && !b.key && a.rooms.length === 1 && b.rooms.length === 1 && a.rooms[0].type === 'room' && b.rooms[0].type === 'room' && big.indexOf(a) < big.indexOf(b) && a.n + b.n <= 8) { const A = Geo.center(a.rooms[0].pts), B = Geo.center(b.rooms[0].pts), d = hyp(A.x - B.x, A.y - B.y); if (!best || d < best[0]) best = [d, a, b]; }
       if (best) { best[1].rooms.push(...best[2].rooms); best[1].n += best[2].n; big.splice(big.indexOf(best[2]), 1); again = true; }
     }
-    for (const r of rooms.filter(r => SMALL.includes(r.type) && of(r).length).sort((a, b) => SMALL.indexOf(a.type) - SMALL.indexOf(b.type))) {
+    for (const r of rooms.filter(r => SMALL.includes(r.type) && fresh(r)).sort((a, b) => SMALL.indexOf(a.type) - SMALL.indexOf(b.type))) {
       const n = posts(of(r)), c = Geo.center(r.pts), nb = linked(p, r), ok = big.filter(g => g.n + n <= 10 && g.rooms[0].type === 'room').map(g => [Math.min(...g.rooms.map(q => Geo.distEdges(q.pts, c) - (nb.includes(q) ? 3 : 0))) + g.n * 0.2, g]).sort((a, b) => a[0] - b[0])[0];
       if (ok) { ok[1].rooms.push(r); ok[1].n += n; } else big.push({ rooms: [r], n });
     }
     for (const g of big) {
-      const key = `S:${g.rooms[0].id}`, list = g.rooms.flatMap(of).sort((a, b) => g.rooms.findIndex(r => r.id === a.room) - g.rooms.findIndex(r => r.id === b.room) || Obj.around(p, a) - Obj.around(p, b));
-      const parts = Math.ceil(g.n / 12); let n = 0;
+      const key = g.key || `S:${g.rooms[0].id}`, list = g.rooms.flatMap(of).sort((a, b) => g.rooms.findIndex(r => r.id === a.room) - g.rooms.findIndex(r => r.id === b.room) || Obj.around(p, a) - Obj.around(p, b));
+      const parts = LN.P[key] || (g.key ? 1 : Math.ceil(g.n / 10)); let n = 0; for (const r of g.rooms) now.S[r.id] = key; now.P[key] = parts;
       list.forEach(t => { const k = Math.min(parts - 1, Math.floor(n / (g.n / parts))); n += Obj.posts(t); const kk = k ? `${key}:${k + 1}` : key; grp(kk, 'sock', 'Розетки: ' + roomNames(g.rooms) + (parts > 1 ? ` ${k + 1}` : ''), g.rooms); put(kk, t); });
     }
     // кухня
     for (const r of rooms.filter(r => r.type === 'kitchen')) {
-      const list = of(r).sort((a, b) => Obj.around(p, a) - Obj.around(p, b)), n = posts(list), parts = n > 4 ? 2 : 1; let k = 0;
+      const list = of(r).sort((a, b) => Obj.around(p, a) - Obj.around(p, b)), n = posts(list), parts = LN.P[`K:${r.id}`] || (n > 4 ? 2 : 1); let k = 0; if (list.length) now.P[`K:${r.id}`] = parts;
       list.forEach(t => { const i = Math.min(parts - 1, Math.floor(k / (n / parts))); k += Obj.posts(t); const key = `K:${r.id}:${i + 1}`; grp(key, 'sock', `Розетки: ${lower(r.t)}${parts > 1 ? ' ' + (i + 1) : ''}`, [r]).kit = true; put(key, t); });
     }
     // санузлы и улица
@@ -181,8 +255,31 @@ function makeGroups(p, links) {
   const rank = { light: 0, sock: 1, dev: 2 };
   const list = [...G.values()].filter(g => g.pts.length).sort((a, b) => rank[a.kind] - rank[b.kind] || p.floors.findIndex(f => f.id === a.pts[0].f) - p.floors.findIndex(f => f.id === b.pts[0].f) || (a.wet ? 1 : 0) - (b.wet ? 1 : 0) || (a.kit ? 1 : 0) - (b.kit ? 1 : 0));
   list.forEach((g, i) => { g.no = i + 1; g.f = g.pts[0].f; const o = p.gs[g.key]; if (o && o.t) g.t = o.t; g.ctl = ctlOf(p, g); g.imp = g.ctl === 'imp' ? circuits(p, g, links) : []; g.keep = o && o.keep != null ? !!o.keep : g.pts.some(t => KEEP.includes(t.type)); });
-  return list;
+  list.lines = now; return list;
 }
+
+// ---------- уравнивание потенциалов ----------
+/** Что присоединяют к коробке в ванной: [ключ, название, хомут, в каких случаях включено сразу]. */
+const EQ = [['bath', 'Металлическая ванна или поддон', 0], ['cold', 'Труба холодной воды', 1], ['hot', 'Труба горячей воды', 1], ['drain', 'Металлическая канализация', 1], ['heat', 'Отопление', 1], ['towel', 'Полотенцесушитель', 1], ['pe', 'Розетки ванной, контакт PE', 0], ['floor', 'Сетка или экран тёплого пола', 0]];
+const EQM = [['water', 'Водопровод на вводе', 1], ['gas', 'Газовая труба после крана', 1], ['heat', 'Отопление', 1], ['frame', 'Металлический каркас дома', 0]];
+const Eq = {
+  s: 4, up: 6, // мм² меди: от коробки к трубам и от коробки к щиту
+  on(p, t, k) { const e = t.eq || {}; if (e[k] != null) return !!e[k]; const here = f => p.pts.some(x => x.room === t.room && f(x)); return k === 'cold' || k === 'hot' || (k === 'bath' ? here(x => x.type === 'bath') : k === 'towel' ? here(x => x.type === 'towel') : k === 'pe' ? here(x => isSock(x) || VIA[x.type]) : k === 'floor' && p.pts.some(x => x.type === 'warm' && (x.for || x.room) === t.room)); },
+  /** Список присоединений с длиной провода. */
+  items(p, t) {
+    const r = Obj.room(p, t.room), b = r ? Geo.bounds(r.pts) : { w: 2, h: 2 }, a = Obj.pos(p, t), z = Obj.z(p, t);
+    const to = f => { const l = p.pts.filter(x => x.room === t.room && f(x)).map(x => { const q = Obj.pos(p, x); return Math.abs(q.x - a.x) + Math.abs(q.y - a.y) + (ptCat(x) === 'mark' ? z : Math.abs(Obj.z(p, x) - z)) + 0.4; }); return l.length ? Math.max(...l) : 0; };
+    const mid = (b.w + b.h) / 2 + 0.4, own = { bath: to(x => x.type === 'bath' || x.type === 'shower'), towel: to(x => x.type === 'towel'), pe: to(x => isSock(x) || VIA[x.type]), floor: 1.5 };
+    return EQ.map(([k, name, clamp_]) => ({ k, t: name, clamp: !!clamp_, on: Eq.on(p, t, k), len: rnd((t.eqL || {})[k] || own[k] || mid, 0.1) }));
+  },
+  /** Главная система уравнивания в доме: шина у щита и трубы на вводе. */
+  main(p) {
+    const e = p.set.eqm || {}, on = e.on != null ? !!e.on : p.kind === 'house', inS = SECT.find(x => PAIR[x] >= (p.set.main || El.main(p.set.kw, p.set.ph) || 100)) || 25, s = SECT.find(x => x >= Math.max(6, inS / 2)), gas = p.pts.some(t => t.type === 'gas' || t.type === 'gasb');
+    return { on, s: Math.min(s, 16), pen: Math.max(10, Math.min(16, inS)), items: EQM.map(([k, t, c]) => ({ k, t, clamp: !!c, on: e[k] != null ? !!e[k] : k === 'water' || k === 'heat' || (k === 'gas' && gas), len: e['l_' + k] || 8 })), ground: { len: e.l_ground || 10 } };
+  },
+  /** Ванные, которым нужна коробка. */
+  rooms: p => p.rooms.filter(r => r.type === 'bath' || (!ROOM[r.type].out && p.pts.some(t => t.room === r.id && (t.type === 'bath' || t.type === 'shower')))),
+};
 
 // ---------- трассы ----------
 const SLAB = 0.3, TAIL = 0.2, TAILP = 1; // перекрытие, хвост у точки, хвост в щите
@@ -242,15 +339,16 @@ function makeWires(p, groups, links) {
       const src = source(panel, f), pts = g.pts.filter(t => t.f === f), boxy = S_.topo === 'box'; if (!src) continue;
       if (g.kind === 'light') {
         const m = S_.route === 'wall' ? 'wall' : 'ceil', sws = pts.filter(isSw), lamps = pts.filter(isLamp), fed = new Set(), heads = [];
+        const ring = () => { const bs = pts.filter(t => t.type === 'bell').map(anchor); if (bs.length) for (const t of pts) if (t.type === 'bbtn') { const b = anchor(t), a = bs.sort((x, y) => md(b, x) - md(b, y))[0]; lay(g, a, b, { m, kind: 'ctl', up: true }); } };
         if (g.ctl === 'imp') { // от щита своя линия к светильникам каждой цепи и своя к каждой кнопке
           const run = l => { if (l.length) chain(src, l.map(anchor), (a, b, i) => reach(lay(g, a, b, { m, kind: i ? 'line' : 'feed' }), a)); };
           for (const q of g.imp) { const l = lamps.filter(t => q.ids.includes(t.id) && !fed.has(t.id)); l.forEach(t => fed.add(t.id)); run(l); }
-          run(lamps.filter(t => !fed.has(t.id))); for (const s of sws) lay(g, src, anchor(s), { m, kind: 'ctl', cnt: Math.ceil((Obj.posts(s) + 1) / 3) }); continue;
+          run(lamps.filter(t => !fed.has(t.id)).concat(pts.filter(t => t.type === 'bell'))); for (const s of sws) lay(g, src, anchor(s), { m, kind: 'ctl', cnt: Math.ceil((Obj.posts(s) + 1) / 3) }); ring(); continue;
         }
-        const K = new Map(sws.map(s => [s.id, links.get(s.id) || []])), done = new Set(), pairs = [];
-        for (const s of sws) { if (done.has(s.id)) continue; done.add(s.id); if (s.type === 'swp') { const ids = K.get(s.id).flat().sort().join(), q = ids && sws.find(x => x.type === 'swp' && !done.has(x.id) && K.get(x.id).flat().sort().join() === ids); if (q) { done.add(q.id); pairs.push([s, q]); heads.push(anchor(s)); continue; } } heads.push(anchor(s)); }
-        const lone = lamps.filter(l => !sws.some(s => K.get(s.id).flat().includes(l.id))).map(anchor);
-        const all = heads.concat(lone); if (!all.length) continue;
+        const K = new Map(sws.map(s => [s.id, links.get(s.id) || []])), done = new Set(), pairs = [], mid = new Set();
+        for (const s of sws) { if (done.has(s.id)) continue; done.add(s.id); if (s.type === 'swp') { const ids = K.get(s.id).flat().sort().join(), q = ids && sws.find(x => x.type === 'swp' && !done.has(x.id) && K.get(x.id).flat().sort().join() === ids); if (q) { done.add(q.id); const x = sws.filter(x => x.type === 'swx' && !mid.has(x.id) && K.get(x.id).flat().sort().join() === ids); x.forEach(x => { done.add(x.id); mid.add(x.id); }); pairs.push([s, q, x]); const h = heads.indexOf(anchor(s)); if (h < 0) heads.push(anchor(s)); continue; } } heads.push(anchor(s)); }
+        const lone = lamps.filter(l => !sws.some(s => K.get(s.id).flat().includes(l.id))).concat(pts.filter(t => t.type === 'bell')).map(anchor);
+        const all = heads.filter(h => !mid.has(h.id)).concat(lone); if (!all.length) continue;
         const at = new Map(); // выключатель → коробка над ним
         chain(src, all, (a, b) => {
           const sw_ = b.pt && isSw(b.pt); let to = b; if (boxy && sw_) { to = box(g, b, m); at.set(b.id, to); }
@@ -258,14 +356,18 @@ function makeWires(p, groups, links) {
           if (to !== b) reach(lay(g, to, b, { m, kind: 'sw', cnt: Math.ceil((Obj.posts(b.pt) + 1) / 3), up: true }), to);
         });
         for (const s of sws) {
-          const two = pairs.find(q => q[0] === s), second = pairs.find(q => q[1] === s); if (two) continue;
-          let from = anchor(s); if (second) { const a = anchor(second[0]); reach(lay(g, a, from, { m, kind: 'sw', cnt: Obj.posts(s), up: true }), a); }
+          const two = pairs.find(q => q[0] === s), second = pairs.find(q => q[1] === s); if (two || mid.has(s.id)) continue;
+          let from = anchor(s); if (second) { // от первого проходного через перекрёстные ко второму
+            let a = anchor(second[0]); const left = second[2].map(anchor); while (left.length) { left.sort((x, y) => md(a, x) - md(a, y)); const x = left.shift(); reach(lay(g, a, x, { m, kind: 'sw', cnt: Obj.posts(s), up: true }), a); a = x; }
+            reach(lay(g, a, from, { m, kind: 'sw', cnt: Obj.posts(s), up: true }), a);
+          }
           const hub = at.get(s.id) || from;
           for (const gang of K.get(s.id)) {
             let cur = hub; const left = gang.filter(id => !fed.has(id) && lamps.some(l => l.id === id)).map(id => anchor(by(lamps, id)));
             while (left.length) { left.sort((x, y) => md(cur, x) - md(cur, y)); const q = left.shift(); fed.add(q.id); reach(lay(g, cur, q, { m, kind: 'line', up: cur === hub }), cur); cur = q; }
           }
         }
+        ring();
       } else {
         const m = S_.route, list = pts.map(anchor);
         if (boxy && list.length > 1) { // коробка на комнату у входа, от неё — луч к каждой точке
@@ -285,6 +387,8 @@ function makeWires(p, groups, links) {
   }
   // кабель управления от кнопки «Всё выключить» к контактору
   for (const pt of p.pts) if (pt.type === 'mst') { const src = source(panel, pt.f); if (!src) continue; const g = { key: 'mst:' + pt.id }, s = lay(g, src, anchor(pt), { m: S_.route === 'wall' ? 'wall' : 'ceil', kind: 'ctl' }); out.ctl.push({ key: g.key, pt, cab: cabKey(3, 1.5), len: s.len, seg: s }); }
+  // уравнивание потенциалов: от каждой коробки провод на шину PE в щите
+  out.eq = []; for (const pt of p.pts) if (pt.type === 'kup') { const e = { key: 'eq:' + pt.id, pt, items: Eq.items(p, pt), len: 0, seg: null }, src = source(panel, pt.f); if (src) { const s = lay({ key: e.key }, src, anchor(pt), { m: S_.route, kind: 'eq' }); e.len = s.len; e.seg = s; } out.eq.push(e); }
   // вертикальные штробы: спуск к точке считаем один раз, точки друг под другом — тоже
   const V = new Map(); out.vert = 0;
   for (const s of out.segs) { if (s.dir) continue; for (const [e, flat] of [[s.a, s.flatA], [s.b, s.flatB]]) { if (e.box || e.riser || flat || e.wall == null || isSrc(e)) continue; const k = `${e.room}:${e.wall}:${Math.round(e.u / 0.12)}`; V.set(k, Math.max(V.get(k) || 0, Math.abs(lvl(e.f, s.m) - e.z))); } }

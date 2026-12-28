@@ -6,12 +6,15 @@ let S = { v: 1, prices: PRICES.map(x => ({ ...x })), settings: { theme: 'light',
 let memOnly = false; // память телефона недоступна: данные живут, пока открыто окно
 
 // ---------- данные ----------
-function mergePrices(list) { const have = new Map((Array.isArray(list) ? list : []).filter(x => x && x.id).map(x => [x.id, x])); return PRICES.map(x => { const o = have.get(x.id); have.delete(x.id); return o ? { ...x, p: o.own && isFinite(o.p) ? +o.p : x.p, own: !!o.own } : { ...x }; }).concat([...have.values()].filter(x => x.custom)); }
+function mergePrices(list) { const have = new Map((Array.isArray(list) ? list : []).filter(x => x && x.id).map(x => [x.id, x])); return PRICES.map(x => { const o = have.get(x.id); have.delete(x.id); return o && o.own && isFinite(o.p) ? { ...x, p: +o.p, own: true } : { ...x, p: smp(x.p) }; }).concat([...have.values()].filter(x => x.custom)); }
 /** Настройки первой версии: медный цвет был тогда для всех, поэтому его не переносим. */
 const ownLook = s => { const o = { ...(s || {}) }; if (!o.look) delete o.color; return o; };
+/** Страна из настроек: нормы, деньги, вид телефона. */
+function useLand(s = S.settings) { setLand(s.country, s.rate); s.country = land.id; s.cur = land.cur; Calc.rev++; }
 function load(d) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.projects)) throw new Error('bad');
-  S = { v: 1, prices: mergePrices(d.prices), settings: { ...S.settings, ...ownLook(d.settings) }, projects: d.projects.filter(x => x && typeof x === 'object' && x.id).map(Obj.fix), su: +d.su || 0, gone: d.gone && typeof d.gone === 'object' ? { ...d.gone } : {} };
+  useLand({ country: (d.settings || {}).country || 'KZ', rate: (d.settings || {}).rate }); // цены в записи — в деньгах той страны, где её сделали
+  S = { v: 1, prices: mergePrices(d.prices), settings: { ...S.settings, ...ownLook(d.settings), country: land.id, rate: landRate, cur: land.cur }, projects: d.projects.filter(x => x && typeof x === 'object' && x.id).map(Obj.fix), su: +d.su || 0, gone: d.gone && typeof d.gone === 'object' ? { ...d.gone } : {} };
 }
 /** Записать всё на устройство; цены и подпись помечаем временем, чтобы копия в аккаунте знала, что новее. */
 function save() { const k = Cloud.mark && Cloud.key(); if (k && k !== Cloud.mark) { S.su = Date.now(); Cloud.mark = k; } Cloud.soon(); return store(); }
@@ -20,6 +23,7 @@ let saveT; const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(save
 function restore() {
   let raw = null; try { raw = Host ? Host.read() : localStorage.getItem(KEY); } catch (e) { memOnly = true; }
   if (raw) try { load(JSON.parse(raw)); } catch (e) { try { localStorage.setItem(KEY + '.bad', raw); } catch (_) { } setTimeout(() => sheet(`<h3>Не получилось прочитать данные</h3><p class="sm">Приложение открылось пустым. Прежняя запись отложена на этом устройстве и не удалена. Если есть файл копии, загрузите его в Настройках.</p><button class="btn p" data-s="x">Понятно</button>`), 400); }
+  else { S.settings.country = guessLand(Intl.DateTimeFormat().resolvedOptions().timeZone); useLand(); S.prices = mergePrices([]); }
   const fresh = () => [Demo.flat(), Demo.house()].map((p, i) => Object.assign(p, { updated: 2 - i }));
   if (!S.settings.demo) { S.settings.demo = VER.n; S.projects.push(...fresh()); save(); }
   else if (S.settings.demo !== VER.n) { S.settings.demo = VER.n; for (const d of fresh()) { const i = S.projects.findIndex(p => p.id === d.id && p.demo && p.updated < 10); if (i >= 0) S.projects[i] = d; } } // примеры, которых мастер не касался, обновляем вместе с программой
@@ -30,7 +34,8 @@ const prices = () => priceMap || (priceMap = new Map(S.prices.map(x => [x.id, x]
 const pricesChanged = () => { priceMap = null; Calc.rev++; saveSoon(); };
 const calc = p => Calc.get(p, prices());
 function touch(p) { p.updated = Math.max(Date.now(), (p.updated || 0) + 1); saveSoon(); }
-const money = v => S.settings.hide ? '••••' : nf0.format(Math.round(v)) + ' ' + S.settings.cur;
+const sumTxt = v => (land.cent ? nf2.format(rnd(v, 0.01)) : nf0.format(Math.round(v))) + ' ' + S.settings.cur;
+const money = v => S.settings.hide ? '••••' : sumTxt(v);
 
 // ---------- оформление ----------
 const mq = matchMedia('(prefers-color-scheme: dark)');

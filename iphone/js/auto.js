@@ -9,7 +9,7 @@ const Auto = {
       room: [['sock', 'Розетки по норме', 1], ['light', 'Люстра и выключатель', 1], ['spots', 'Точечные светильники', bed ? 0 : 1], ['two', 'Проходной выключатель у кровати', bed ? 1 : 0], ['ac', 'Кондиционер', 1], ['low', 'Интернет и ТВ', 1]],
       kitchen: [['sock', 'Розетки над столом и у стола', 1], ['light', 'Люстра и выключатель', 1], ['spots', 'Точечные светильники', a > 10 ? 1 : 0], ['cook', 'Варочная панель и духовка', el ? 1 : 0], ['tech', 'Холодильник, вытяжка, посудомойка', 1]],
       hall: [['panel', 'Щит у входной двери', 1], ['light', 'Свет и выключатели', 1], ['sock', 'Розетка', 1], ['low', 'Домофон и слаботочный щит', 1], ['mst', 'Кнопка «Всё выключить» у двери', 0]],
-      bath: [['marks', 'Ванна и раковина на плане', 1], ['light', 'Свет, выключатель снаружи', 1], ['sock', 'Розетка IP44 у зеркала', 1], ['wash', 'Стиральная машина', 1], ['boiler', 'Водонагреватель', 0], ['warm', 'Тёплый пол', 1], ['fan', 'Вентилятор', 1], ['towel', 'Полотенцесушитель', 0]],
+      bath: [['marks', 'Ванна и раковина на плане', 1], ['light', 'Свет, выключатель снаружи', 1], ['sock', 'Розетка IP44 у зеркала', NR.trafo ? 0 : 1], ['wash', 'Стиральная машина', 1], ['boiler', 'Водонагреватель', 0], ['warm', 'Тёплый пол', 1], ['fan', 'Вентилятор', 1], ['towel', 'Полотенцесушитель', 0], ['kup', 'Коробка уравнивания потенциалов', 1]],
       wc: [['light', 'Свет, выключатель снаружи', 1], ['fan', 'Вентилятор', 1]],
       store: [['light', 'Свет и выключатель', 1]],
       balcony: [['light', 'Свет, выключатель в комнате', 1], ['sock', 'Розетка IP44', 1]],
@@ -81,6 +81,13 @@ const Auto = {
     }
   },
 
+  /** Коробка уравнивания потенциалов: низко на стене, подальше от воды и от других точек. */
+  kup(p, r) {
+    const water = p.pts.filter(t => t.room === r.id && ['bath', 'shower'].includes(t.type)); let best = null;
+    for (const s of Auto.spans(p, r, { near: 0.12 })) for (let u = s.a + 0.05; u <= s.b; u += 0.1) { const q = Geo.at(r.pts, s.wall, u), k = Math.min(1, ...water.map(b => distMark(b, q))) - (Auto.crowded(p, r, s.wall, u, 0.3) ? 0.5 : 0); if (!best || k > best[0] + 1e-6) best = [k, s.wall, u]; }
+    return Auto.wallPt(p, r, 'kup', best ? best[1] : 0, best ? best[2] : 0.2);
+  },
+
   /** Входная дверь: сначала ищем в прихожей. */
   entry(p) { for (const r of p.rooms.filter(r => !ROOM[r.type].out && r.type !== 'balcony').sort((a, b) => (b.type === 'hall') - (a.type === 'hall'))) for (const d of Obj.doors(p, r)) if (d.o.kind === 'door' && d.w < 2) { const q = Auto.across(p, r, d); if (!q || q.type === 'out') return { r, d }; } return null; },
   /** Кнопка «Всё выключить» у входной двери, а если двери нет — рядом со щитом. */
@@ -103,12 +110,12 @@ const Auto = {
       if (on.light || on.spots) { const n = on.light && on.spots ? 2 : 1, two = bed && on.two && S0 && S0.len > 2.4; Auto.switchIn(p, r, two ? 'swp' : 'sw', n); if (two) W('swp', S0.wall, mid - 1.35 > S0.a ? mid - 1.35 : S0.a + 0.15, { n, h: 0.7 }); }
       if (on.ac) { const w = p.opens.find(o => o.room === r.id && o.kind === 'win'), n = r.pts.length, sp = Auto.spans(p, r); const s = w && sp.filter(s => s.len > 0.6 && !(S0 && !bed && s.wall === S0.wall && sp.some(x => x.wall !== S0.wall && [(w.wall + 1) % n, (w.wall - 1 + n) % n].includes(x.wall))) && !(bed && S0 && s.wall === S0.wall) && [(w.wall + 1) % n, (w.wall - 1 + n) % n].includes(s.wall)).sort((x, y) => y.len - x.len)[0] || sp[0]; if (s) { const by0 = w && s.wall === (w.wall + 1) % n; W('ac', s.wall, by0 ? s.a + 0.45 : s.b - 0.45); } }
       if (on.sock && S0) {
-        const zone = (w, u) => { if (!on.low) return; const L = Geo.wall(r.pts, w), ok = v => v > 0.1 && v < L - 0.1 && !Auto.crowded(p, r, w, v, 0.34) && !Obj.doors(p, r).some(x => x.wall === w && x.o.kind !== 'win' && Math.abs(x.u - v) < x.w / 2 + 0.1); const V = [1, -1].map(k => [u + k * 0.42, u + k * 0.8]).concat([[u + 0.42, u - 0.42]]), v = V.find(a => a.every(ok)) || V[u + 0.9 < L ? 0 : 1]; W('net', w, v[0]); W('tv', w, v[1]); };
+        const zone = (w, u, s) => { if (!on.low) return; if (s && Frames.posts(s) + 2 <= FRMAX) { Frames.lay(p, [s, W('net', w, u), W('tv', w, u)], u); return; } const L = Geo.wall(r.pts, w), ok = v => v > 0.1 && v < L - 0.1 && !Auto.crowded(p, r, w, v, 0.34) && !Obj.doors(p, r).some(x => x.wall === w && x.o.kind !== 'win' && Math.abs(x.u - v) < x.w / 2 + 0.1); const V = [1, -1].map(k => [u + k * 0.42, u + k * 0.8]).concat([[u + 0.42, u - 0.42]]), v = V.find(a => a.every(ok)) || V[u + 0.9 < L ? 0 : 1]; W('net', w, v[0]); W('tv', w, v[1]); };
         if (bed && S0.len > 2.4) {
           W('sock', S0.wall, mid - 1, { n: 2, h: 0.7 }); W('sock', S0.wall, mid + 1, { n: 2, h: 0.7 });
-          const S1 = Auto.spans(p, r).filter(s => s.wall !== S0.wall && s.len > 1).sort((a, b) => ((b.wall - S0.wall + 4) % 2 ? 0 : 1) - ((a.wall - S0.wall + 4) % 2 ? 0 : 1) || b.len - a.len)[0]; if (S1) { W('sock', S1.wall, (S1.a + S1.b) / 2, { n: 2 }); zone(S1.wall, (S1.a + S1.b) / 2); }
-        } else { W('sock', S0.wall, mid, { n: 3 }); zone(S0.wall, mid); }
-        Auto.sockets(p, r, Math.max(3, El.sockMin('room', area)), 'sock', 2);
+          const S1 = Auto.spans(p, r).filter(s => s.wall !== S0.wall && s.len > 1).sort((a, b) => ((b.wall - S0.wall + 4) % 2 ? 0 : 1) - ((a.wall - S0.wall + 4) % 2 ? 0 : 1) || b.len - a.len)[0]; if (S1) zone(S1.wall, (S1.a + S1.b) / 2, W('sock', S1.wall, (S1.a + S1.b) / 2, { n: 2 }));
+        } else zone(S0.wall, mid, W('sock', S0.wall, mid, { n: 3 })); // розетки, интернет и ТВ в одной рамке
+        Auto.sockets(p, r, Math.max(3, sockNeed(r)), 'sock', 2);
       }
     }
     if (r.type === 'kitchen') {
@@ -121,7 +128,7 @@ const Auto = {
       }
       if (on.light) F('lamp', C); if (on.spots) { const at = p.pts.length; Auto.spots(p, r, area > 16 ? 6 : 4); for (const t of p.pts.slice(at)) if (hyp(t.x - C.x, t.y - C.y) < 0.35) p.pts.splice(p.pts.indexOf(t), 1); }
       if (on.light || on.spots) Auto.switchIn(p, r, 'sw', on.light && on.spots ? 2 : 1);
-      if (on.sock) { if (B) W('sock', B.wall, (B.a + B.b) / 2, { n: 2 }); for (let i = 0; i < 4 && hasKit(p, r) < El.sockMin('kitchen', area); i++) Auto.sockets(p, r, p.pts.filter(t => t.room === r.id && isSock(t)).length + 1, 'sock', 2); if (area > 16) Auto.sockets(p, r, p.pts.filter(t => t.room === r.id && isSock(t)).length + 2, 'sock', 2); }
+      if (on.sock) { if (B) W('sock', B.wall, (B.a + B.b) / 2, { n: 2 }); for (let i = 0; i < 4 && hasKit(p, r) < sockNeed(r); i++) Auto.sockets(p, r, p.pts.filter(t => t.room === r.id && isSock(t)).length + 1, 'sock', 2); if (area > 16) Auto.sockets(p, r, p.pts.filter(t => t.room === r.id && isSock(t)).length + 2, 'sock', 2); }
     }
     if (r.type === 'hall') {
       const ds = Obj.doors(p, r).filter(d => d.o.kind === 'door'), inn = ds.find(d => { const q = Auto.across(p, r, d); return !q || q.type === 'out'; }), has = t => p.pts.some(x => x.type === t);
@@ -133,7 +140,7 @@ const Auto = {
       }
       if (on.low) { const pn = p.pts.find(t => t.type === 'panel' && t.room === r.id); if (!has('lowp')) { const s = Auto.spans(p, r).filter(s => !pn || s.wall === pn.wall)[0] || Auto.spans(p, r)[0]; if (s) { const u = pn && s.wall === pn.wall ? (Math.abs(s.a - pn.u) < Math.abs(s.b - pn.u) ? s.a + 0.2 : s.b - 0.2) : s.a + 0.3; W('lowp', s.wall, u); } } if (inn && !has('dom')) { const a = Auto.atDoor(p, r, inn, 0.2); W('dom', a.wall, a.u); } }
       if (on.mst && !has('mst')) Auto.master(p);
-      if (on.sock) Auto.sockets(p, r, Math.max(1, El.sockMin('hall', area)), 'sock', 1);
+      if (on.sock) Auto.sockets(p, r, Math.max(1, sockNeed(r)), 'sock', 1);
     }
     if (r.type === 'bath') {
       const d = Auto.door(p, r), n = r.pts.length;
@@ -146,11 +153,12 @@ const Auto = {
       /** Самое свободное место на стене не ближе 65 см к воде. */
       const dry = () => { let best = null; for (const s of Auto.spans(p, r)) for (let u = s.a + 0.1; u <= s.b - 0.05; u += 0.1) { const q = Geo.at(r.pts, s.wall, u), m = water.length ? Math.min(...water.map(b => distMark(b, q))) : 2; if (m < 0.65 || Auto.crowded(p, r, s.wall, u, 0.42)) continue; const k = Math.min(m, 1.6) - (d && s.wall === d.wall ? 0.4 : 0); if (!best || k > best[0] + 1e-6) best = [k, s.wall, u]; } return best; };
       for (const [k, t, o] of [['wash', 'wash'], ['sock', 'sockw', { n: 1 }], ['boiler', 'boiler'], ['towel', 'towel']]) if (on[k]) { const q = dry(); if (q) W(t, q[1], q[2], o); }
-      if (on.marks && !p.pts.some(t => t.room === r.id && t.type === 'sink')) { const s = p.pts.find(t => t.room === r.id && t.type === 'sockw'); if (s) { const f = Geo.frame(r.pts, s.wall), u = clamp(s.u + (s.u > f.len / 2 ? -0.45 : 0.45), 0.32, f.len - 0.32); F('sink', Geo.at(r.pts, s.wall, u, 0.27), { rot: Math.abs(f.dx) < 0.5 }); } }
+      if (on.marks && !p.pts.some(t => t.room === r.id && t.type === 'sink')) { const s = p.pts.find(t => t.room === r.id && t.type === 'sockw' && t.wall != null); if (s) { const f = Geo.frame(r.pts, s.wall), u = clamp(s.u + (s.u > f.len / 2 ? -0.45 : 0.45), 0.32, f.len - 0.32); F('sink', Geo.at(r.pts, s.wall, u, 0.27), { rot: Math.abs(f.dx) < 0.5 }); } }
       if (on.fan) { const bowl = p.pts.find(t => t.room === r.id && t.type === 'sink'), c = Auto.spans(p, r).filter(s => !d || s.wall !== d.wall).flatMap(s => [s.a + 0.2, s.b - 0.2].map(u => { const q = Geo.at(r.pts, s.wall, u); return [Math.min(9, ...water.map(b => distMark(b, q))) - (bowl && distMark(bowl, q) < 0.35 ? 3 : 0) - (Auto.crowded(p, r, s.wall, u, 0.36) ? 3 : 0), s.wall, u]; })).sort((a, b) => b[0] - a[0])[0]; if (c) W('fan', c[1], c[2]); }
       if (on.light) { line('spot', area > 4.5 ? 3 : 2); Auto.switchOut(p, r, on.fan ? 2 : 1); }
       if (on.warm) { const q = d && Auto.across(p, r, d), o = { area: rnd(Math.max(1, (area - (on.marks ? 1.6 : 0.5)) * 0.85), 0.5), for: r.id }; if (q) { const e = Obj.doors(p, q).find(x => x.o.id === d.o.id), pl = Auto.atDoor(p, q, e); W_(q, 'warm', pl.wall, pl.u, o); } else { const s = dry(); if (s) W('warm', s[1], s[2], o); } }
     }
+    if (on.kup && !p.pts.some(t => t.type === 'kup' && t.room === r.id)) Auto.kup(p, r);
     if (r.type === 'wc') { if (on.light) F('spot', C); if (on.fan) { const d = Auto.door(p, r), s = Auto.spans(p, r).find(s => !d || s.wall !== d.wall); if (s) W('fan', s.wall, (s.a + s.b) / 2); } if (on.light) Auto.switchOut(p, r, on.fan ? 2 : 1); }
     if (r.type === 'store' || r.type === 'stairs') if (on.light) { F('lamp', C); Auto.switchIn(p, r, 'sw', 1); }
     if (r.type === 'balcony') { if (on.light) { const n = b.w * b.h > 5 ? 2 : 1; line('lamp', n); Auto.switchOut(p, r, 1); } if (on.sock) { const s = Auto.spans(p, r)[0]; if (s) W('sockw', s.wall, s.b - 0.3, { h: 0.9 }); } }
@@ -164,5 +172,5 @@ const Auto = {
     return p.pts.slice(start);
   },
   /** Весь объект: сначала прихожая со щитом, потом остальные. */
-  all(p, replace) { if (replace) p.pts = []; const o = ['hall', 'room', 'kitchen', 'bath', 'wc', 'store', 'balcony', 'tech', 'garage', 'stairs', 'out']; for (const r of p.rooms.slice().sort((a, b) => o.indexOf(a.type) - o.indexOf(b.type))) if (!p.pts.some(t => t.room === r.id && t.type !== 'panel' && t.type !== 'lowp' && !t.for)) Auto.fill(p, r); if (!p.pts.some(t => t.type === 'panel') && p.rooms.length) { const r = p.rooms.find(r => r.type === 'hall') || p.rooms[0], s = Auto.spans(p, r)[0]; if (s) Auto.wallPt(p, r, 'panel', s.wall, s.a + 0.3); } },
+  all(p, replace) { if (replace) { p.pts = []; Lines.reset(p); } const o = ['hall', 'room', 'kitchen', 'bath', 'wc', 'store', 'balcony', 'tech', 'garage', 'stairs', 'out']; for (const r of p.rooms.slice().sort((a, b) => o.indexOf(a.type) - o.indexOf(b.type))) if (!p.pts.some(t => t.room === r.id && t.type !== 'panel' && t.type !== 'lowp' && !t.for)) Auto.fill(p, r); if (!p.pts.some(t => t.type === 'panel') && p.rooms.length) { const r = p.rooms.find(r => r.type === 'hall') || p.rooms[0], s = Auto.spans(p, r)[0]; if (s) Auto.wallPt(p, r, 'panel', s.wall, s.a + 0.3); } },
 };

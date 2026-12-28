@@ -9,6 +9,7 @@ const PAL = {
 const WT = 0.14; // толщина наружной стены на плане, м
 const FONT = 'Manrope, -apple-system, system-ui, sans-serif';
 const paths = {}; const glyph = k => paths[k] || (paths[k] = new Path2D(GL[k]));
+const eqCol = pal => pal.dark ? '#5CC98A' : '#1E8A4C'; // провода уравнивания потенциалов
 const grpCat = g => g.kind === 'light' ? 'light' : g.kind === 'sock' ? 'sock' : g.kind === 'low' ? 'low' : 'dev';
 
 /** Подготовить холст под плотность экрана. Возвращает [контекст, ширина, высота] в точках экрана. */
@@ -65,11 +66,13 @@ function drawSym(g, type, n, X, Y, ang, k, col, pal, o = {}) {
     const R = 6.6;
     both(h => { g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 4); g.stroke(); g.beginPath(); g.arc(0, 4 + R, R, Math.PI, 0); if (t.ip || h) { g.closePath(); if (!h) g.fill(); } g.stroke(); if (h) { g.fillStyle = pal.halo; g.fill(); } else { g.beginPath(); g.moveTo(-R, 4); g.lineTo(R, 4); g.stroke(); if (!t.ip) { g.beginPath(); g.moveTo(0, 4); g.lineTo(0, 4 + R); g.stroke(); } if (type === 'sockf') { g.strokeRect(-R - 2, 1.5, 2 * R + 4, R + 5.5); } } });
     if (n > 1) badge(g, String(n), R + 5.5, 4 + R, ang, col, pal);
+  } else if (type === 'btn') { // кнопка без фиксации: кольцо с точкой
+    both(h => { g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 3); g.stroke(); g.beginPath(); g.arc(0, 9, 6, 0, 7); g.fillStyle = pal.halo; g.fill(); g.stroke(); if (!h) { g.beginPath(); g.arc(0, 9, 2.4, 0, 7); g.fillStyle = col; g.fill(); } }); if (n > 1) badge(g, String(n), 11, 9, ang, col, pal);
   } else if (t.sw) {
-    const two = type === 'swp', y = 8.5;
+    const two = type === 'swp' || type === 'swx', y = 8.5; // перекрёстный: рычажки в четыре стороны
     both(h => {
       g.beginPath(); if (t.wall) { g.moveTo(0, 0); g.lineTo(0, y - 3.2); } g.moveTo(3.2, y); g.arc(0, y, 3.2, 0, 7); g.stroke(); if (!h && type !== 'mot') g.fill(); else if (h) { g.fillStyle = pal.halo; g.fill(); }
-      for (const s of two ? [1, -1] : [1]) { g.beginPath(); g.moveTo(s * 2.3, y + 2.3); g.lineTo(s * 9, y + 9); for (let i = 0; i < n; i++) { const q = 9 - i * 2.9; g.moveTo(s * q, y + q); g.lineTo(s * (q + 2.7), y + q - 2.7); if (type === 'dim') { g.moveTo(s * q, y + q); g.lineTo(s * (q - 2.7), y + q + 2.7); } } g.stroke(); }
+      for (const v of type === 'swx' ? [1, -1] : [1]) for (const s of two ? [1, -1] : [1]) { const Q = v < 0 ? 8 : 9; g.beginPath(); g.moveTo(s * 2.3, y + v * 2.3); g.lineTo(s * Q, y + v * Q); for (let i = 0; i < n; i++) { const q = Q - i * 2.9; g.moveTo(s * q, y + v * q); g.lineTo(s * (q + 2.7), y + v * (q - 2.7)); if (type === 'dim') { g.moveTo(s * q, y + q); g.lineTo(s * (q - 2.7), y + q + 2.7); } } g.stroke(); }
     });
   } else if (t.lamp && t.cat === 'light') {
     const x4 = (r, y = 0) => { const q = r * .707; g.moveTo(-q, y - q); g.lineTo(q, y + q); g.moveTo(q, y - q); g.lineTo(-q, y + q); };
@@ -126,7 +129,7 @@ function lanePath(s, d) {
 }
 function roundPoly(g, q, r) { g.beginPath(); g.moveTo(q[0].x, q[0].y); for (let i = 1; i < q.length - 1; i++) { const a = q[i - 1], b = q[i], c = q[i + 1], k = Math.min(r, hyp(b.x - a.x, b.y - a.y) / 2, hyp(c.x - b.x, c.y - b.y) / 2); g.arcTo(b.x, b.y, c.x, c.y, k); } const e = q[q.length - 1]; g.lineTo(e.x, e.y); }
 function drawWires(g, p, f, V, c, pal, o = {}) {
-  const lines = [...c.groups.map(g => ({ key: g.key, col: pal.c(grpCat(g)), segs: g.segs })), ...c.w.lows.map(l => ({ key: l.key, col: pal.c('low'), segs: [l.seg] })), ...c.w.ctl.map(l => ({ key: l.key, col: pal.c('light'), segs: [l.seg] }))].map(l => ({ ...l, segs: l.segs.filter(s => s.f === f) })).filter(l => l.segs.length);
+  const lines = [...c.groups.map(g => ({ key: g.key, col: pal.c(grpCat(g)), segs: g.segs })), ...c.w.lows.map(l => ({ key: l.key, col: pal.c('low'), segs: [l.seg] })), ...c.w.ctl.map(l => ({ key: l.key, col: pal.c('light'), segs: [l.seg] })), ...c.w.eq.filter(l => l.seg).map(l => ({ key: l.key, col: eqCol(pal), segs: [l.seg] }))].map(l => ({ ...l, segs: l.segs.filter(s => s.f === f) })).filter(l => l.segs.length);
   const n = lines.length, dl = Math.min(0.05, 0.3 / Math.max(1, n - 1)), sel = o.group; g.lineCap = 'round'; g.lineJoin = 'round';
   const one = (l, i, on) => { const d = (i - (n - 1) / 2) * dl; g.strokeStyle = l.col; g.globalAlpha = sel ? (on ? 1 : .13) : .85; g.lineWidth = (on && sel ? 2.8 : 1.45) * (o.lw || 1); for (const s of l.segs) { roundPoly(g, lanePath(s, d).map(q => toPx(V, q)), 5); if ((s.kind === 'sw' || s.kind === 'ctl') && !on) g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]); } g.globalAlpha = 1; };
   lines.forEach((l, i) => { if (l.key !== sel) one(l, i, !sel); }); lines.forEach((l, i) => { if (l.key === sel) one(l, i, true); });
@@ -173,7 +176,7 @@ function drawPlan(g, w, h, p, f, V, o = {}) {
   if (o.mode === 'rooms' || o.nopts) { names(); return lay; }
   if (c && o.wires) drawWires(g, p, f, V, c, pal, { group: o.group, lw: o.lw, k });
   names();
-  const g_ = o.group && c && c.groups.find(x => x.key === o.group), dim = e => o.group && !(g_ && g_.pts.includes(e.pt)) && o.group !== 'low:' + e.pt.id && o.group !== 'mst:' + e.pt.id && !['panel', 'lowp'].includes(e.pt.type);
+  const g_ = o.group && c && c.groups.find(x => x.key === o.group), dim = e => o.group && !(g_ && g_.pts.includes(e.pt)) && o.group !== 'low:' + e.pt.id && o.group !== 'mst:' + e.pt.id && o.group !== 'eq:' + e.pt.id && !['panel', 'lowp'].includes(e.pt.type);
   if (o.sel && c && c.links.has(o.sel)) drawLinks(g, p, f, V, c, pal, o.sel, lay);
   for (const e of lay) {
     const t = e.pt, on = o.sel === t.id; if (o.hide && o.hide(t)) continue; g.globalAlpha = dim(e) ? .25 : 1;

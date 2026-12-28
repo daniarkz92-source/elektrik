@@ -7,7 +7,7 @@ const Cloud = {
   col: null, ready: false, busy: false, fails: 0, timer: 0, seen: new Map(), mark: '',
   on: () => !!Cloud.col && Cloud.ready,
   /** Общее для всех устройств: свои цены и подпись в документах. Тема и «скрыть суммы» у каждого свои. */
-  common: () => ({ prices: S.prices.filter(x => x.own || x.custom), company: S.settings.company, phone: S.settings.phone, req: S.settings.req || {}, color: S.settings.color, look: 2 }),
+  common: () => ({ prices: S.prices.filter(x => x.own || x.custom), company: S.settings.company, phone: S.settings.phone, req: S.settings.req || {}, color: S.settings.color, look: 2, country: S.settings.country, rate: S.settings.rate }),
   key: () => JSON.stringify(Cloud.common()),
 
   async start() {
@@ -25,7 +25,7 @@ const Cloud = {
       const v = doc.data(); if (!v || !(v.u > 0)) continue;
       if (doc.id === 'main') {
         Cloud.seen.set('main', v.u); if (v.u <= S.su || !v.d) continue;
-        S.prices = mergePrices(clone(v.d.prices || [])); for (const k of ['company', 'phone', ...(v.d.look ? ['color'] : [])]) if (typeof v.d[k] === 'string') S.settings[k] = v.d[k]; if (v.d.req && typeof v.d.req === 'object') S.settings.req = clone(v.d.req);
+        if (COUNTRY[v.d.country]) { S.settings.country = v.d.country; S.settings.rate = v.d.rate; useLand(); } S.prices = mergePrices(clone(v.d.prices || [])); for (const k of ['company', 'phone', ...(v.d.look ? ['color'] : [])]) if (typeof v.d[k] === 'string') S.settings[k] = v.d[k]; if (v.d.req && typeof v.d.req === 'object') S.settings.req = clone(v.d.req);
         S.su = v.u; Cloud.mark = Cloud.key(); priceMap = null; Calc.rev++; ch = true; continue;
       }
       if (!doc.id.startsWith('p-')) continue; const id = doc.id.slice(2), L = proj(id); Cloud.seen.set(id, v.u);
