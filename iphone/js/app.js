@@ -18,15 +18,16 @@ function load(d) {
 }
 /** Записать всё на устройство; цены и подпись помечаем временем, чтобы копия в аккаунте знала, что новее. */
 function save() { const k = Cloud.mark && Cloud.key(); if (k && k !== Cloud.mark) { S.su = Date.now(); Cloud.mark = k; } Cloud.soon(); return store(); }
-function store() { if (Host) return Host.write(JSON.stringify(S)); try { localStorage.setItem(KEY, JSON.stringify(S)); memOnly = false; return true; } catch (e) { if (!memOnly) { memOnly = true; setTimeout(() => toast('Память недоступна: сохраните копию в Настройках'), 300); } return false; } }
+function store() { if (Host) return Host.write(JSON.stringify(S)); try { localStorage.setItem(KEY, JSON.stringify(S)); memOnly = false; return true; } catch (e) { if (!memOnly) { memOnly = true; setTimeout(() => toast(tr`Память недоступна: сохраните копию в Настройках`), 300); } return false; } }
 let saveT; const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(save, 250); };
 function restore() {
   let raw = null; try { raw = Host ? Host.read() : localStorage.getItem(KEY); } catch (e) { memOnly = true; }
-  if (raw) try { load(JSON.parse(raw)); } catch (e) { try { localStorage.setItem(KEY + '.bad', raw); } catch (_) { } setTimeout(() => sheet(`<h3>Не получилось прочитать данные</h3><p class="sm">Приложение открылось пустым. Прежняя запись отложена на этом устройстве и не удалена. Если есть файл копии, загрузите его в Настройках.</p><button class="btn p" data-s="x">Понятно</button>`), 400); }
+  if (raw) try { load(JSON.parse(raw)); } catch (e) { try { localStorage.setItem(KEY + '.bad', raw); } catch (_) { } setTimeout(() => sheet(`<h3>${tr`Не получилось прочитать данные`}</h3><p class="sm">${tr`Приложение открылось пустым. Прежняя запись отложена на этом устройстве и не удалена. Если есть файл копии, загрузите его в Настройках.`}</p><button class="btn p" data-s="x">${tr`Понятно`}</button>`), 400); }
   else { S.settings.country = guessLand(Intl.DateTimeFormat().resolvedOptions().timeZone); useLand(); S.prices = mergePrices([]); }
   const fresh = () => [Demo.flat(), Demo.house()].map((p, i) => Object.assign(p, { updated: 2 - i }));
-  if (!S.settings.demo) { S.settings.demo = VER.n; S.projects.push(...fresh()); save(); }
-  else if (S.settings.demo !== VER.n) { S.settings.demo = VER.n; for (const d of fresh()) { const i = S.projects.findIndex(p => p.id === d.id && p.demo && p.updated < 10); if (i >= 0) S.projects[i] = d; } } // примеры, которых мастер не касался, обновляем вместе с программой
+  const mark = VER.n + (LANG === 'ru' ? '' : LANG); // на другом языке примеры собираются заново
+  if (!S.settings.demo) { S.settings.demo = mark; S.projects.push(...fresh()); save(); }
+  else if (S.settings.demo !== mark) { S.settings.demo = mark; for (const d of fresh()) { const i = S.projects.findIndex(p => p.id === d.id && p.demo && p.updated < 10); if (i >= 0) S.projects[i] = d; } } // примеры, которых мастер не касался, обновляем вместе с программой
 }
 addEventListener('pagehide', () => { clearTimeout(saveT); save(); });
 const proj = id => by(S.projects, id);
@@ -61,15 +62,15 @@ const VIEWS = {}; // имя экрана → функция; заполняют 
 const here = () => { const s = cur(); return s ? s.t + ':' + (s.id || '') + ':' + (s.k || '') : 'tab:' + tab; };
 function go(s) { $('.toast')?.remove(); scrolls.set(here(), scrollY); stack.push(s); render(); scrollTo(0, 0); }
 function back() { $('.toast')?.remove(); const s = stack.pop(); if (s && s.t === 'plan' && window.Ed) Ed.close(); render(); scrollTo(0, scrolls.get(here()) || 0); }
-const head = (t, sub, act = '') => (stack.length ? `<button class="ib" data-a="back" aria-label="Назад">${I.back}</button>` : '') + `<h1${t.length > 17 ? ' class="long"' : ''}><span>${t}</span>${sub ? `<small>${sub}</small>` : ''}</h1>${act}`;
-const themeBtn = () => `<button class="ib" data-a="theme" aria-label="${isDark() ? 'Светлое оформление' : 'Тёмное оформление'}">${isDark() ? I.sun : I.moon}</button>`;
+const head = (t, sub, act = '') => (stack.length ? `<button class="ib" data-a="back" aria-label="${tr`Назад`}">${I.back}</button>` : '') + `<h1${t.length > 17 ? ' class="long"' : ''}><span>${t}</span>${sub ? `<small>${sub}</small>` : ''}</h1>${act}`;
+const themeBtn = () => `<button class="ib" data-a="theme" aria-label="${isDark() ? tr`Светлое оформление` : tr`Тёмное оформление`}">${isDark() ? I.sun : I.moon}</button>`;
 let paints = []; // рисование холстов после вставки разметки
 const paint = f => paints.push(f);
 function render() {
   applyTheme(); paints = []; const s = cur(); document.body.classList.toggle('planmode', !!s && s.t === 'plan'); document.body.classList.toggle('hashero', !!s && s.t === 'obj');
   if (s && s.id && !proj(s.id)) { stack.pop(); return render(); }
   if (s) VIEWS[s.t](s); else VIEWS['tab_' + tab]();
-  tb.innerHTML = [['obj', 'Объекты', I.home], ['sch', 'Схемы', I.sch], ['calc', 'Расчёты', I.calc], ['price', 'Цены', I.tag]].map(([k, t, ic]) => `<button data-a="tab" data-k="${k}" class="${tab === k ? 'on' : ''}"${tab === k ? ' aria-current="page"' : ''}>${ic}${t}</button>`).join('');
+  tb.innerHTML = [['obj', tr`Объекты`, I.home], ['sch', tr`Схемы`, I.sch], ['calc', tr`Расчёты`, I.calc], ['price', tr`Цены`, I.tag]].map(([k, t, ic]) => `<button data-a="tab" data-k="${k}" class="${tab === k ? 'on' : ''}"${tab === k ? ' aria-current="page"' : ''}>${ic}${t}</button>`).join('');
   const l = paints; requestAnimationFrame(() => l.forEach(f => f()));
   for (const x of $$('.chips.sc', mn)) { const b = $('.on', x); if (b && (b.offsetLeft < x.scrollLeft || b.offsetLeft + b.offsetWidth > x.scrollLeft + x.clientWidth)) x.scrollLeft = b.offsetLeft - (x.clientWidth - b.offsetWidth) / 2; } // выбранный раздел всегда виден
 }
@@ -91,8 +92,8 @@ function sheet(html, on, opt = {}) {
   m.addEventListener('click', e => { if (e.target === m) return m.close(); const b = e.target.closest('[data-s]'); if (!b || b.disabled || b.tagName === 'INPUT') return; e.stopPropagation(); if (b.dataset.s === 'x' || !on) return m.close(); on(b.dataset.s, m.close, box, b); });
   document.body.append(m); document.body.style.overflow = 'hidden'; box.focus({ preventScroll: true }); opt.open?.(box, m.close); return m;
 }
-const shHead = (t, sub = '') => `<div class="hd"><div class="f1"><h3>${t}</h3>${sub ? `<p class="sm" style="margin-top:3px">${sub}</p>` : ''}</div><button class="ib" data-s="x" aria-label="Закрыть">${I.x}</button></div>`;
-function ask(t, d, yes, f, red) { sheet(`<h3>${t}</h3><p class="sm">${d}</p><button class="btn ${red ? 'r' : 'p'}" data-s="y"${red ? ' style="background:var(--redc)"' : ''}>${yes}</button><button class="btn" data-s="x">Отмена</button>`, (k, close) => { close(); if (k === 'y') f(); }); }
+const shHead = (t, sub = '') => `<div class="hd"><div class="f1"><h3>${t}</h3>${sub ? `<p class="sm" style="margin-top:3px">${sub}</p>` : ''}</div><button class="ib" data-s="x" aria-label="${tr`Закрыть`}">${I.x}</button></div>`;
+function ask(t, d, yes, f, red) { sheet(`<h3>${t}</h3><p class="sm">${d}</p><button class="btn ${red ? 'r' : 'p'}" data-s="y"${red ? ' style="background:var(--redc)"' : ''}>${yes}</button><button class="btn" data-s="x">${tr`Отмена`}</button>`, (k, close) => { close(); if (k === 'y') f(); }); }
 let toastT; function toast(t) { $('.toast')?.remove(); const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = t; document.body.append(d); clearTimeout(toastT); toastT = setTimeout(() => d.remove(), 2600); }
 const seg = (name, list, on, attr = 'data-a') => `<div class="seg" role="group">${list.map(([k, t]) => `<button ${attr}="${name}" data-k="${k}" class="${String(k) === String(on) ? 'on' : ''}" aria-pressed="${String(k) === String(on)}">${t}</button>`).join('')}</div>`;
 const chip = (a, k, t, on, x = '') => `<button class="chip ${on ? 'on' : ''}" data-a="${a}" data-k="${k}" aria-pressed="${!!on}" ${x}>${t}</button>`;
@@ -109,26 +110,29 @@ async function saveFile(name, blob, say) {
     const file = new File([blob], name, { type: blob.type });
     if (navigator.canShare?.({ files: [file] }) && /android|iphone|ipad/i.test(navigator.userAgent)) { await navigator.share({ files: [file] }); toast(say); return true; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast(say); return true;
-  } catch (e) { if (e && e.name !== 'AbortError') toast('Не удалось сохранить файл'); return false; }
+  } catch (e) { if (e && e.name !== 'AbortError') toast(tr`Не удалось сохранить файл`); return false; }
 }
-async function copyText(t) { if (Host?.copy) return Host.copy(t); try { await navigator.clipboard.writeText(t); toast('Скопировано'); } catch (e) { sheet(`${shHead('Скопируйте текст')}<textarea class="in" style="min-height:46vh" readonly>${esc(t)}</textarea>`, null, { open: b => { const x = $('textarea', b); x.focus(); x.select(); } }); } }
+async function copyText(t) { if (Host?.copy) return Host.copy(t); try { await navigator.clipboard.writeText(t); toast(tr`Скопировано`); } catch (e) { sheet(`${shHead(tr`Скопируйте текст`)}<textarea class="in" style="min-height:46vh" readonly>${esc(t)}</textarea>`, null, { open: b => { const x = $('textarea', b); x.focus(); x.select(); } }); } }
 /** Открыть ссылку в другой программе: WhatsApp, браузер. */
 const openLink = u => { if (Host && !Host.iphone) location.href = u; else window.open(u, '_blank', 'noopener'); };
-const day = t => new Date(t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+/** Дата словами на языке программы: «26 декабря 2026 г.», без года — «26 декабря». */
+const dayTxt = (d, y = true) => { const f = DICT['#day'], n = d.getDate(), m = (f ? f.m : MON)[d.getMonth()]; return f ? f.t(n, m, y ? d.getFullYear() : 0) : `${n} ${m}${y ? ` ${d.getFullYear()} г.` : ''}`; };
+const day = t => dayTxt(new Date(t));
 const stamp = () => { const d = new Date(), z = x => String(x).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
 
 // ---------- объекты ----------
-const FOLD = { wait: ['Ждут ответа', 'Новые объекты, пока заказчик думает.'], work: ['В работе', 'Объекты, где идёт монтаж.'], done: ['Сдано', 'Законченные объекты.'] };
-const kindT = p => p.kind === 'house' ? 'Дом' : 'Квартира';
-const stBadge = ch => ch.bad ? `<span class="st bad">${I.warn}${cnt(ch.bad, 'ошибка', 'ошибки', 'ошибок')}</span>` : ch.warn ? `<span class="st warn">${I.warn}${cnt(ch.warn, 'замечание', 'замечания', 'замечаний')}</span>` : `<span class="st ok">${I.ok}Всё в норме</span>`;
+const FOLD = { wait: [tr`Ждут ответа`, tr`Новые объекты, пока заказчик думает.`], work: [tr`В работе`, tr`Объекты, где идёт монтаж.`], done: [tr`Сдано`, tr`Законченные объекты.`] };
+const kindT = p => p.kind === 'house' ? tr`Дом` : tr`Квартира`;
+const stBadge = ch => ch.bad ? `<span class="st bad">${I.warn}${cnt(ch.bad, tr`ошибка`, 'ошибки', 'ошибок')}</span>` : ch.warn ? `<span class="st warn">${I.warn}${cnt(ch.warn, tr`замечание`, 'замечания', 'замечаний')}</span>` : `<span class="st ok">${I.ok}${tr`Всё в норме`}</span>`;
 VIEWS.tab_obj = () => {
-  hd.innerHTML = `<h1><span class="brand">${mark()}Электрик</span></h1>${themeBtn()}<button class="ib" data-a="settings" aria-label="Настройки">${I.gear}</button>`;
+  hd.innerHTML = `<h1><span class="brand">${mark()}Электрик</span></h1>${themeBtn()}<button class="ib" data-a="settings" aria-label="${tr`Настройки`}">${I.gear}</button>`;
   const L = S.projects.filter(p => p.status === folder).sort((a, b) => b.updated - a.updated || 0), n = k => S.projects.filter(p => p.status === k).length;
-  mn.innerHTML = `${Host ? Host.card() : ''}<button class="btn p" data-a="newObj">${I.plus}Новый объект</button>
+  mn.innerHTML = `${Host ? Host.card() : ''}<button class="btn p" data-a="newObj">${I.plus}${tr`Новый объект`}</button>
   <div class="chips sc">${Object.entries(FOLD).map(([k, [t]]) => chip('folder', k, `${t} · ${n(k)}`, folder === k)).join('')}</div>` +
-  (L.length ? L.map(p => { const c = calc(p); return `<div class="card pcard"><button class="pm" data-a="open" data-id="${esc(p.id)}"><canvas data-th="${esc(p.id)}" aria-hidden="true"></canvas><span class="col f1"><span class="xb cut2">${esc(p.name || kindT(p))}</span><span class="sm">${kindT(p)}, ${num(rnd(Obj.area(p), 1))} м² · ${cnt(c.points, 'точка', 'точки', 'точек')}</span><span class="b pr num">${money(c.est.total)}</span><span>${p.pts.length ? stBadge(c.checks) : '<span class="st info">План пустой</span>'}</span></span></button><button class="ib" data-a="objMore" data-id="${esc(p.id)}" aria-label="Действия с объектом"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button></div>`; }).join('')
-    : `<div class="card empty">${mark()}<b>${S.projects.length ? 'В этой папке пусто' : 'Пока нет объектов'}</b><span class="sm">${S.projects.length ? FOLD[folder][1] : 'Нажмите «Новый объект», начертите комнаты и расставьте розетки. Кабель, щит и смета посчитаются сами.'}</span></div>`) +
-  (L.some(p => p.demo) ? `<p class="demo">Примеры показывают, как всё считается. Цены в них — образец, свои впишите на вкладке «Цены».</p>` : '');
+  (L.length ? L.map(p => { const c = calc(p); return `<div class="card pcard"><button class="pm" data-a="open" data-id="${esc(p.id)}"><canvas data-th="${esc(p.id)}" aria-hidden="true"></canvas><span class="col f1"><span class="xb cut2">${esc(p.name || kindT(p))}</span><span class="sm">${tr`${kindT(p)}, ${num(rnd(Obj.area(p), 1))} м² · ${cnt(c.points, tr`точка`, 'точки', 'точек')}`}</span><span class="b pr num">${money(c.est.total)}</span><span>${p.pts.length ? stBadge(c.checks) : `<span class="st info">${tr`План пустой`}</span>`}</span></span></button><button class="ib" data-a="objMore" data-id="${esc(p.id)}" aria-label="${tr`Действия с объектом`}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button></div>`; }).join('')
+    : `<div class="card empty">${mark()}<b>${S.projects.length ? tr`В этой папке пусто` : tr`Пока нет объектов`}</b><span class="sm">${S.projects.length ? FOLD[folder][1] : tr`Нажмите «Новый объект», начертите комнаты и расставьте розетки. Кабель, щит и смета посчитаются сами.`}</span></div>`) +
+  (L.some(p => p.demo) ? `<p class="demo">${tr`Примеры показывают, как всё считается. Цены в них — образец, свои впишите на вкладке «Цены».`}</p>` : '');
   paint(() => $$('canvas[data-th]').forEach(c => { const p = proj(c.dataset.th); if (p) drawThumb(c, p, pal()); }));
 };
 Object.assign(A, {
@@ -136,27 +140,27 @@ Object.assign(A, {
   theme: () => { S.settings.theme = isDark() ? 'light' : 'dark'; save(); render(); }, hide: () => { S.settings.hide = !S.settings.hide; save(); render(); },
   folder: b => { folder = b.dataset.k; render(); }, open: b => go({ t: 'obj', id: b.dataset.id }), settings: () => go({ t: 'settings' }),
   newObj: () => newObject(),
-  objMore: b => { const p = proj(b.dataset.id); sheet(`${shHead(esc(p.name || kindT(p)))}${Object.entries(FOLD).filter(([k]) => k !== p.status).map(([k, [t]]) => `<button class="btn" data-s="mv:${k}">Перенести в «${t}»</button>`).join('')}<button class="btn" data-s="copy">${I.copy}Сделать копию</button><button class="btn r" data-s="del">${I.del}Удалить объект</button>`, (k, close) => {
-    close(); if (k.startsWith('mv:')) { p.status = k.slice(3); touch(p); render(); toast('Перенесено'); }
-    if (k === 'copy') { const q = Obj.fix(clone(p)); q.id = uid(); q.name = (p.name || kindT(p)) + ', копия'; q.demo = false; q.created = q.updated = Date.now(); q.pays = []; q.photos = []; for (const s of q.stages) { s.id = uid(); s.st = ''; for (const y of s.todo) y.on = false; } S.projects.push(q); folder = q.status; save(); stack = []; render(); toast('Копия создана'); }
-    if (k === 'del') ask('Удалить объект?', `«${esc(p.name || kindT(p))}» удалится вместе с планом, сметой${p.photos.length ? ' и фото' : ''}. Вернуть его не получится.`, 'Удалить', () => { p.photos.forEach(Pics.drop); S.projects = S.projects.filter(x => x !== p); S.gone[p.id] = Date.now(); Calc.memo.delete(p.id); save(); stack = []; render(); }, true);
+  objMore: b => { const p = proj(b.dataset.id); sheet(`${shHead(esc(p.name || kindT(p)))}${Object.entries(FOLD).filter(([k]) => k !== p.status).map(([k, [t]]) => `<button class="btn" data-s="mv:${k}">${tr`Перенести в «${t}»`}</button>`).join('')}<button class="btn" data-s="copy">${I.copy}${tr`Сделать копию`}</button><button class="btn r" data-s="del">${I.del}${tr`Удалить объект`}</button>`, (k, close) => {
+    close(); if (k.startsWith('mv:')) { p.status = k.slice(3); touch(p); render(); toast(tr`Перенесено`); }
+    if (k === 'copy') { const q = Obj.fix(clone(p)); q.id = uid(); q.name = (p.name || kindT(p)) + `, ${tr`копия`}`; q.demo = false; q.created = q.updated = Date.now(); q.pays = []; q.photos = []; for (const s of q.stages) { s.id = uid(); s.st = ''; for (const y of s.todo) y.on = false; } S.projects.push(q); folder = q.status; save(); stack = []; render(); toast(tr`Копия создана`); }
+    if (k === 'del') ask(tr`Удалить объект?`, tr`«${esc(p.name || kindT(p))}» удалится вместе с планом, сметой${p.photos.length ? ` ${tr`и фото`}` : ''}. Вернуть его не получится.`, tr`Удалить`, () => { p.photos.forEach(Pics.drop); S.projects = S.projects.filter(x => x !== p); S.gone[p.id] = Date.now(); Calc.memo.delete(p.id); save(); stack = []; render(); }, true);
   }); },
 });
 
 /** Новый объект: с пустого плана или с готовой планировки. */
 function newObject() {
   const f = { kind: 'flat', tpl: 'f2', wall: 'concrete', stove: 'el', ph: 1, kw: 11 };
-  const T = { flat: [['f0', 'Студия'], ['f1', '1 комната'], ['f2', '2 комнаты'], ['f3', '3 комнаты'], ['', 'Пустой план']], house: [['h1', '1 этаж'], ['h2', '2 этажа'], ['', 'Пустой план']] }, area = k => k ? `${Math.round(Obj.area(Demo.make(k)))} м²` : 'начерчу сам';
-  const body = () => `${shHead('Новый объект')}
-    <label class="fld">Название или адрес<input class="in" id="nName" autocomplete="off" placeholder="Например: Кабанбай батыра 46, кв. 12" value="${esc(f.name || '')}"></label>
-    ${seg('kind', [['flat', 'Квартира'], ['house', 'Дом']], f.kind, 'data-s')}
-    <div class="col" style="gap:6px"><span class="sm b">С чего начать</span><div class="g3">${T[f.kind].map(([k, t]) => `<button class="item ${f.tpl === k ? 'on' : ''}" style="width:auto" data-s="tpl" data-k="${k}"><canvas data-tpl="${k}" style="width:74px;height:54px"></canvas>${t}<span class="sm" style="font-size:12px;font-weight:600">${area(k)}</span></button>`).join('')}</div></div>
-    <div class="col" style="gap:6px"><span class="sm b">Стены</span><div class="chips">${Object.entries(WALLS).map(([k, w]) => `<button class="chip ${f.wall === k ? 'on' : ''}" data-s="wall" data-k="${k}">${w.t}</button>`).join('')}</div></div>
-    <div class="g2"><div class="col" style="gap:6px"><span class="sm b">Плита</span>${seg('stove', [['el', 'Электро'], ['gas', 'Газ']], f.stove, 'data-s')}</div><div class="col" style="gap:6px"><span class="sm b">Сеть</span>${seg('ph', [[1, '220 В'], [3, '380 В']], f.ph, 'data-s')}</div></div>
-    <button class="btn p" data-s="ok">Создать</button>`;
+  const T = { flat: [['f0', tr`Студия`], ['f1', tr`1 комната`], ['f2', tr`2 комнаты`], ['f3', tr`3 комнаты`], ['', tr`Пустой план`]], house: [['h1', tr`1 этаж`], ['h2', tr`2 этажа`], ['', tr`Пустой план`]] }, area = k => k ? tr`${Math.round(Obj.area(Demo.make(k)))} м²` : tr`начерчу сам`;
+  const body = () => `${shHead(tr`Новый объект`)}
+    <label class="fld">${tr`Название или адрес`}<input class="in" id="nName" autocomplete="off" placeholder="${tr`Например: Кабанбай батыра 46, кв. 12`}" value="${esc(f.name || '')}"></label>
+    ${seg('kind', [['flat', tr`Квартира`], ['house', tr`Дом`]], f.kind, 'data-s')}
+    <div class="col" style="gap:6px"><span class="sm b">${tr`С чего начать`}</span><div class="g3">${T[f.kind].map(([k, t]) => `<button class="item ${f.tpl === k ? 'on' : ''}" style="width:auto" data-s="tpl" data-k="${k}"><canvas data-tpl="${k}" style="width:74px;height:54px"></canvas>${t}<span class="sm" style="font-size:12px;font-weight:600">${area(k)}</span></button>`).join('')}</div></div>
+    <div class="col" style="gap:6px"><span class="sm b">${tr`Стены`}</span><div class="chips">${Object.entries(WALLS).map(([k, w]) => `<button class="chip ${f.wall === k ? 'on' : ''}" data-s="wall" data-k="${k}">${w.t}</button>`).join('')}</div></div>
+    <div class="g2"><div class="col" style="gap:6px"><span class="sm b">${tr`Плита`}</span>${seg('stove', [['el', tr`Электро`], ['gas', tr`Газ`]], f.stove, 'data-s')}</div><div class="col" style="gap:6px"><span class="sm b">${tr`Сеть`}</span>${seg('ph', [[1, tr`220 В`], [3, tr`380 В`]], f.ph, 'data-s')}</div></div>
+    <button class="btn p" data-s="ok">${tr`Создать`}</button>`;
   sheet(body(), (k, close, box, b) => {
     f.name = $('#nName', box).value;
-    if (k === 'ok') { close(); const p = f.tpl ? Demo.make(f.tpl) : newProject({ kind: f.kind, floors: [{ id: 'f1', t: '1 этаж' }] }); p.name = f.name.trim(); p.kind = f.kind; Object.assign(p.set, { wall: f.wall, stove: f.stove, ph: f.ph, kw: f.stove === 'gas' ? (f.ph === 3 ? 10 : 7) : f.ph === 3 ? 15 : 11, H: f.kind === 'house' ? 2.9 : 2.7, over: f.kind === 'house', spd: f.kind === 'house', fire: f.kind === 'house', inLen: f.kind === 'house' ? 15 : 5, brand: S.settings.brand || '' }); p.pts = []; S.projects.push(p); folder = 'wait'; save(); go({ t: 'obj', id: p.id }); go({ t: 'plan', id: p.id, mode: 'rooms' }); return; }
+    if (k === 'ok') { close(); const p = f.tpl ? Demo.make(f.tpl) : newProject({ kind: f.kind, floors: [{ id: 'f1', t: tr`1 этаж` }] }); p.name = f.name.trim(); p.kind = f.kind; Object.assign(p.set, { wall: f.wall, stove: f.stove, ph: f.ph, kw: f.stove === 'gas' ? (f.ph === 3 ? 10 : 7) : f.ph === 3 ? 15 : 11, H: f.kind === 'house' ? 2.9 : 2.7, over: f.kind === 'house', spd: f.kind === 'house', fire: f.kind === 'house', inLen: f.kind === 'house' ? 15 : 5, brand: S.settings.brand || '' }); p.pts = []; S.projects.push(p); folder = 'wait'; save(); go({ t: 'obj', id: p.id }); go({ t: 'plan', id: p.id, mode: 'rooms' }); return; }
     const v = b.dataset.k; if (k === 'kind') { f.kind = v; f.tpl = v === 'house' ? 'h1' : 'f2'; f.wall = v === 'house' ? 'gas' : 'concrete'; f.ph = v === 'house' ? 3 : 1; } else f[k] = k === 'ph' ? +v : v;
     const y = box.scrollTop; box.innerHTML = body(); box.scrollTop = y; draw(box);
   }, { open: box => draw(box) });

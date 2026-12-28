@@ -6,7 +6,7 @@ const newProject = o => Object.assign({
   id: uid(), name: '', kind: 'flat', status: 'wait', created: Date.now(), updated: Date.now(),
   client: { name: '', phone: '', addr: '', note: '' },
   set: { ph: 1, kw: 7, H: 2.7, hs: 0.3, hw: 0.9, hk: 1, wall: 'concrete', route: 'ceil', topo: 'loop', prot: 'rcd', reserve: 10, relay: true, fire: false, spd: false, over: false, spare: 20, inLen: 5, main: 0, gofra: true, meter: false, meterW: 0, brand: '' },
-  floors: [{ id: 'f1', t: '1 этаж' }], rooms: [], opens: [], pts: [], ug: [], lines: null, gs: {}, pays: [], stages: [], photos: [], doc: {},
+  floors: [{ id: 'f1', t: tr`1 этаж` }], rooms: [], opens: [], pts: [], ug: [], lines: null, gs: {}, pays: [], stages: [], photos: [], doc: {},
   est: { q: {}, p: {}, off: {}, extra: [], disc: 0, mat: true },
 }, o);
 
@@ -153,7 +153,7 @@ function circuits(p, g, links) {
   const M = new Map();
   for (const s of g.pts.filter(isSw)) (links.get(s.id) || []).forEach(l => { const ids = l.filter(id => g.pts.some(t => t.id === id)); if (!ids.length) return; const k = ids.slice().sort().join(); if (!M.has(k)) M.set(k, { ids, sw: [] }); M.get(k).sw.push(s.id); });
   const L = [...M.values()], room = q => (by(p.rooms, (by(p.pts, q.ids[0]) || {}).room) || {}); // подпись: комната, а если цепей в ней несколько — ещё и что горит
-  for (const q of L) { const r = room(q), same = L.filter(x => room(x).id === r.id), kinds = uniq(q.ids.map(id => PT[by(p.pts, id).type].s)); q.t = lower(r.t || 'свет') + (same.length > 1 ? ', ' + lower(kinds[0]) : ''); }
+  for (const q of L) { const r = room(q), same = L.filter(x => room(x).id === r.id), kinds = uniq(q.ids.map(id => PT[by(p.pts, id).type].s)); q.t = lower(r.t || tr`свет`) + (same.length > 1 ? ', ' + lower(kinds[0]) : ''); }
   return L;
 }
 
@@ -161,7 +161,7 @@ function circuits(p, g, links) {
 const SMALL = ['balcony', 'store', 'stairs', 'hall'];
 /** Комнаты, соединённые с r дверью или проёмом. */
 const linked = (p, r) => { const o = new Set(Obj.doors(p, r).filter(d => d.o.kind !== 'win').map(d => d.o.id)); return Obj.rooms(p, r.f).filter(q => q.id !== r.id && Obj.doors(p, q).some(d => o.has(d.o.id))); };
-const lower = s => s ? s[0].toLowerCase() + s.slice(1) : s;
+const lower = s => s ? loCase(s[0]) + s.slice(1) : s;
 const roomNames = list => list.map(r => lower(r.t)).join(', ');
 
 // Линии щита запоминают свои комнаты: поставили ещё одну розетку — она встаёт на линию комнаты, а новых линий сама программа не добавляет.
@@ -200,9 +200,9 @@ function makeGroups(p, links) {
     const lkey = r0 => { const r = via(r0); return isOut(r) ? `L:${f}:o` : `L:${f}:${part(r)}`; }; for (const r of lit) now.L[r.id] = part(via(r));
     if (light.length) {
       const A = lit.filter(r => lkey(r) === `L:${f}:1`), B = lit.filter(r => lkey(r) === `L:${f}:2`);
-      grp(`L:${f}:1`, 'light', split ? 'Освещение: ' + (A.length > 2 ? 'комнаты' : roomNames(A)) + tail : 'Освещение' + tail);
-      if (split) grp(`L:${f}:2`, 'light', 'Освещение: ' + (B.length > 3 ? 'кухня, санузлы, коридор' : roomNames(B)) + tail);
-      if (light.some(t => !isBell(t) && isOut(Obj.room(p, t.room)))) grp(`L:${f}:o`, 'light', 'Освещение улицы' + tail);
+      grp(`L:${f}:1`, 'light', split ? `${tr`Освещение:`} ` + (A.length > 2 ? tr`комнаты` : roomNames(A)) + tail : tr`Освещение` + tail);
+      if (split) grp(`L:${f}:2`, 'light', `${tr`Освещение:`} ` + (B.length > 3 ? tr`кухня, санузлы, коридор` : roomNames(B)) + tail);
+      if (light.some(t => !isBell(t) && isOut(Obj.room(p, t.room)))) grp(`L:${f}:o`, 'light', tr`Освещение улицы` + tail);
     }
     const ofLamp = new Map(); for (const [s, K] of links) for (const g of K) for (const l of g) if (!ofLamp.has(s)) ofLamp.set(s, l);
     const bell = light.find(t => t.type === 'bell');
@@ -227,24 +227,24 @@ function makeGroups(p, links) {
     for (const g of big) {
       const key = g.key || `S:${g.rooms[0].id}`, list = g.rooms.flatMap(of).sort((a, b) => g.rooms.findIndex(r => r.id === a.room) - g.rooms.findIndex(r => r.id === b.room) || Obj.around(p, a) - Obj.around(p, b));
       const parts = LN.P[key] || (g.key ? 1 : Math.ceil(g.n / 10)); let n = 0; for (const r of g.rooms) now.S[r.id] = key; now.P[key] = parts;
-      list.forEach(t => { const k = Math.min(parts - 1, Math.floor(n / (g.n / parts))); n += Obj.posts(t); const kk = k ? `${key}:${k + 1}` : key; grp(kk, 'sock', 'Розетки: ' + roomNames(g.rooms) + (parts > 1 ? ` ${k + 1}` : ''), g.rooms); put(kk, t); });
+      list.forEach(t => { const k = Math.min(parts - 1, Math.floor(n / (g.n / parts))); n += Obj.posts(t); const kk = k ? `${key}:${k + 1}` : key; grp(kk, 'sock', `${tr`Розетки:`} ` + roomNames(g.rooms) + (parts > 1 ? ` ${k + 1}` : ''), g.rooms); put(kk, t); });
     }
     // кухня
     for (const r of rooms.filter(r => r.type === 'kitchen')) {
       const list = of(r).sort((a, b) => Obj.around(p, a) - Obj.around(p, b)), n = posts(list), parts = LN.P[`K:${r.id}`] || (n > 4 ? 2 : 1); let k = 0; if (list.length) now.P[`K:${r.id}`] = parts;
-      list.forEach(t => { const i = Math.min(parts - 1, Math.floor(k / (n / parts))); k += Obj.posts(t); const key = `K:${r.id}:${i + 1}`; grp(key, 'sock', `Розетки: ${lower(r.t)}${parts > 1 ? ' ' + (i + 1) : ''}`, [r]).kit = true; put(key, t); });
+      list.forEach(t => { const i = Math.min(parts - 1, Math.floor(k / (n / parts))); k += Obj.posts(t); const key = `K:${r.id}:${i + 1}`; grp(key, 'sock', tr`Розетки: ${lower(r.t)}${parts > 1 ? ' ' + (i + 1) : ''}`, [r]).kit = true; put(key, t); });
     }
     // санузлы и улица
     const wetR = rooms.filter(r => ['bath', 'wc'].includes(r.type)), wet = socks.filter(t => wetR.some(r => r.id === t.room));
-    for (const t of wet) { grp(`W:${f}`, 'sock', 'Розетки: ' + roomNames(wetR.filter(r => of(r).length)) + tail, wetR).wet = true; put(`W:${f}`, t); }
-    for (const t of socks) if (!keyOf.has(t.id)) { const o = isOut(Obj.room(p, t.room)); grp(`${o ? 'O' : 'S'}:${f}`, 'sock', (o ? 'Розетки на улице' : 'Розетки без комнаты') + tail); put(`${o ? 'O' : 'S'}:${f}`, t); }
+    for (const t of wet) { grp(`W:${f}`, 'sock', `${tr`Розетки:`} ` + roomNames(wetR.filter(r => of(r).length)) + tail, wetR).wet = true; put(`W:${f}`, t); }
+    for (const t of socks) if (!keyOf.has(t.id)) { const o = isOut(Obj.room(p, t.room)); grp(`${o ? 'O' : 'S'}:${f}`, 'sock', (o ? tr`Розетки на улице` : tr`Розетки без комнаты`) + tail); put(`${o ? 'O' : 'S'}:${f}`, t); }
     // техника
     const dev = pts.filter(t => ptCat(t) === 'dev' && !isLamp(t)), cnt_ = {}; dev.forEach(t => { cnt_[t.type] = (cnt_[t.type] || 0) + 1; });
     const pools = {};
     for (const t of dev) {
       const d = PT[t.type], r = Obj.room(p, t.for || t.room);
       if (d.join === 'kit') { const key = r && [...G.keys()].find(k => k === `K:${r.id}:1`) || r && [...keyOf].find(([id]) => { const q = by(pts, id); return q && q.room === r.id && isSock(q); })?.[1]; if (key) { put(key, t); continue; } }
-      if (d.join === 'wet') { if (!G.has(`W:${f}`)) grp(`W:${f}`, 'sock', 'Санузел' + tail, wetR).wet = true; put(`W:${f}`, t); continue; }
+      if (d.join === 'wet') { if (!G.has(`W:${f}`)) grp(`W:${f}`, 'sock', tr`Санузел` + tail, wetR).wet = true; put(`W:${f}`, t); continue; }
       if (d.pool) { const P_ = pools[t.type] || (pools[t.type] = []), kw = Obj.kw(t); let g = P_.find(g => g.kw + kw <= 3.3); if (!g) { g = { kw: 0, key: `P:${f}:${t.type}:${P_.length + 1}`, rooms: [] }; P_.push(g); } g.kw += kw; if (r) g.rooms.push(r); const G_ = grp(g.key, 'dev', '', g.rooms); G_.t = `${d.t}: ${roomNames(uniq(g.rooms))}`; put(g.key, t); continue; }
       const many_ = p.pts.filter(x => x.type === t.type).length > 1;
       grp(`A:${t.id}`, 'dev', Obj.name(t) + (many_ && r ? `, ${lower(r.t)}` : ''), r ? [r] : []); put(`A:${t.id}`, t);
@@ -260,8 +260,8 @@ function makeGroups(p, links) {
 
 // ---------- уравнивание потенциалов ----------
 /** Что присоединяют к коробке в ванной: [ключ, название, хомут, в каких случаях включено сразу]. */
-const EQ = [['bath', 'Металлическая ванна или поддон', 0], ['cold', 'Труба холодной воды', 1], ['hot', 'Труба горячей воды', 1], ['drain', 'Металлическая канализация', 1], ['heat', 'Отопление', 1], ['towel', 'Полотенцесушитель', 1], ['pe', 'Розетки ванной, контакт PE', 0], ['floor', 'Сетка или экран тёплого пола', 0]];
-const EQM = [['water', 'Водопровод на вводе', 1], ['gas', 'Газовая труба после крана', 1], ['heat', 'Отопление', 1], ['frame', 'Металлический каркас дома', 0]];
+const EQ = [['bath', tr`Металлическая ванна или поддон`, 0], ['cold', tr`Труба холодной воды`, 1], ['hot', tr`Труба горячей воды`, 1], ['drain', tr`Металлическая канализация`, 1], ['heat', tr`Отопление`, 1], ['towel', tr`Полотенцесушитель`, 1], ['pe', tr`Розетки ванной, контакт PE`, 0], ['floor', tr`Сетка или экран тёплого пола`, 0]];
+const EQM = [['water', tr`Водопровод на вводе`, 1], ['gas', tr`Газовая труба после крана`, 1], ['heat', tr`Отопление`, 1], ['frame', tr`Металлический каркас дома`, 0]];
 const Eq = {
   s: 4, up: 6, // мм² меди: от коробки к трубам и от коробки к щиту
   on(p, t, k) { const e = t.eq || {}; if (e[k] != null) return !!e[k]; const here = f => p.pts.some(x => x.room === t.room && f(x)); return k === 'cold' || k === 'hot' || (k === 'bath' ? here(x => x.type === 'bath') : k === 'towel' ? here(x => x.type === 'towel') : k === 'pe' ? here(x => isSock(x) || VIA[x.type]) : k === 'floor' && p.pts.some(x => x.type === 'warm' && (x.for || x.room) === t.room)); },

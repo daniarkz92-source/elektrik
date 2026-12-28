@@ -53,12 +53,12 @@ const Cloud = {
     try {
       for (let w; Cloud.col && (w = Cloud.next());) {
         const body = w.x ? { u: w.u, x: true } : { u: w.u, d: clone(w.d) };
-        if (new Blob([JSON.stringify(body)]).size > 250000) { Cloud.seen.set(w.id, Infinity); toast('Объект очень большой: сохраните копию в Настройках'); continue; }
+        if (new Blob([JSON.stringify(body)]).size > 250000) { Cloud.seen.set(w.id, Infinity); toast(tr`Объект очень большой: сохраните копию в Настройках`); continue; }
         await Cloud.col.doc(w.doc).set(body); if (!(Cloud.seen.get(w.id) > w.u)) Cloud.seen.set(w.id, w.u); Cloud.fails = 0;
       }
     } catch (e) {
       if (['unavailable', 'resource_exhausted'].includes(e?.code) && Cloud.fails++ < 8) Cloud.timer = setTimeout(Cloud.push, 15000 * Cloud.fails);
-      else if (e?.code === 'quota_exceeded') toast('Место в аккаунте закончилось: сохраните копию в Настройках'); else if (e?.code !== 'unavailable') Cloud.col = null;
+      else if (e?.code === 'quota_exceeded') toast(tr`Место в аккаунте закончилось: сохраните копию в Настройках`); else if (e?.code !== 'unavailable') Cloud.col = null;
     }
     Cloud.busy = false;
   },

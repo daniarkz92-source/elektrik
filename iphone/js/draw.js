@@ -107,7 +107,7 @@ function layoutPts(p, f, V, k) {
 }
 function drawMark(g, p, t, V, pal, sel) {
   const d = PT[t.type], w = (t.rot ? d.d : d.w) * V.s, h = (t.rot ? d.w : d.d) * V.s, q = toPx(V, t); g.save(); g.translate(q.x, q.y); g.strokeStyle = sel ? pal.sel : pal.mark; g.lineWidth = sel ? 2 : 1.3; g.fillStyle = pal.floor;
-  if (t.type === 'gas') { g.beginPath(); g.arc(0, 0, Math.max(6, .06 * V.s), 0, 7); g.fillStyle = '#E8B400'; g.fill(); txt(g, 'Г', 0, .5, 8.5, '#1A212A', { w: 800 }); if (sel) { g.beginPath(); g.arc(0, 0, 10, 0, 7); g.stroke(); } g.restore(); return; }
+  if (t.type === 'gas') { g.beginPath(); g.arc(0, 0, Math.max(6, .06 * V.s), 0, 7); g.fillStyle = '#E8B400'; g.fill(); txt(g, tr`Г`, 0, .5, 8.5, '#1A212A', { w: 800 }); if (sel) { g.beginPath(); g.arc(0, 0, 10, 0, 7); g.stroke(); } g.restore(); return; }
   rr(g, -w / 2, -h / 2, w, h, Math.min(w, h) * .12); g.fill(); g.stroke();
   const m = Math.min(w, h) * .13; if (t.type === 'bath') { rr(g, -w / 2 + m, -h / 2 + m, w - 2 * m, h - 2 * m, Math.min(w, h) * .36); g.stroke(); } else if (t.type === 'sink') { g.beginPath(); g.ellipse(0, 0, w * .34, h * .32, 0, 0, 7); g.stroke(); } else { g.beginPath(); g.moveTo(-w / 2, -h / 2); g.lineTo(w / 2, h / 2); g.moveTo(w / 2, -h / 2); g.lineTo(-w / 2, h / 2); g.globalAlpha = .5; g.stroke(); }
   g.restore();
@@ -154,7 +154,7 @@ function dimLine(g, a, b, s, off, col, size, halo) {
 function drawNames(g, p, f, V, pal, lay, o = {}) {
   const size = o.size || clamp(V.s * .24, 9, 13); V.names = [];
   for (const r of Obj.rooms(p, f)) {
-    const b = Geo.bounds(r.pts), a = num1(Geo.area(r.pts)) + ' м²'; g.font = `700 ${size}px ${FONT}`; const w1 = g.measureText(r.t).width, w2 = g.measureText(a).width, w = Math.max(w1, w2) / 2 + 3, h = size * 1.25, c = toPx(V, Geo.label(r.pts));
+    const b = Geo.bounds(r.pts), a = num1(Geo.area(r.pts)) + ` ${tr`м²`}`; g.font = `700 ${size}px ${FONT}`; const w1 = g.measureText(r.t).width, w2 = g.measureText(a).width, w = Math.max(w1, w2) / 2 + 3, h = size * 1.25, c = toPx(V, Geo.label(r.pts));
     if (w * 2 > b.w * V.s + 6 && w * 2 > b.h * V.s) continue; const near = lay.filter(e => e.pt.room === r.id).map(e => ({ cx: e.cx, cy: e.cy, w: 9, h: 9 })).concat(p.pts.filter(t => t.room === r.id && ptCat(t) === 'mark').map(t => { const d = PT[t.type], q = toPx(V, t); return { cx: q.x, cy: q.y, w: (t.rot ? d.d : d.w) * V.s / 2, h: (t.rot ? d.w : d.d) * V.s / 2 }; }));
     const find = (w, h, extra) => { let best = null; for (let i = 1; i < 14; i++) for (let j = 1; j < 14; j++) { const q = P(b.x0 + b.w * i / 14, b.y0 + b.h * j / 14); if (!Geo.inside(r.pts, q) || Geo.distEdges(r.pts, q) * V.s < h * .8) continue; const X = toPx(V, q), hit = near.filter(e => Math.abs(e.cx - X.x) < w + e.w && Math.abs(e.cy - X.y) < h + e.h).length, out = [-1, 1].some(s => !Geo.inside(r.pts, toM(V, P(X.x + s * w, X.y)))) ? 1.5 : 0, clash = V.names.some(e => Math.abs(e.x - X.x) < w + e.w && Math.abs(e.y - X.y) < h + e.h) ? 20 : 0, k = hit * 3 + out * 3 + clash + hyp(X.x - c.x, X.y - c.y) / 90 + extra; if (!best || k < best.k) best = { k, x: X.x, y: X.y, w, h }; } return best; };
     const A_ = find(w, h, 0), W1 = (w1 + w2) / 2 + size * .35, B_ = !A_ || A_.k > 2.5 ? find(W1, size * .62, .8) : null, C_ = (!A_ || A_.k > 2.5) && (!B_ || B_.k > 2.5) ? find(w1 / 2 + 2, size * .62, 1.6) : null, q = [A_, B_, C_].filter(Boolean).sort((x, y) => x.k - y.k)[0] || { x: c.x, y: c.y, w, h, k: 0 }, one = q === B_; if (q.k >= 20 || (V.s < 34 && q.k >= 4.5)) continue; V.names.push(q); // негде: лучше без подписи, чем поверх чужой

@@ -18,7 +18,7 @@ const Ed = {
   /** Запомнить изменение: история, пересчёт, перерисовка. */
   commit() { Ed.save(); Ed.bar(); Ed.dock(); Ed.draw(); },
   save() {
-    if (Ed.shot() !== Ed.snap0) { const old = Calc.memo.get(Ed.p.id)?.c, ln = c => c.groups.filter(g => g.kind !== 'dev' && !/^U:/.test(g.key)); Lines.keep(Ed.p); if (old && ln(old).length) { const was = new Set(ln(old).map(g => g.key)), add = makeGroups(Ed.p, makeLinks(Ed.p)).filter(g => g.kind !== 'dev' && !/^U:/.test(g.key) && !was.has(g.key)); if (add.length) setTimeout(() => toast(`В щите новая линия: ${lower(add[0].t)}`), 60); } } // линия появилась не просто так: сказать об этом
+    if (Ed.shot() !== Ed.snap0) { const old = Calc.memo.get(Ed.p.id)?.c, ln = c => c.groups.filter(g => g.kind !== 'dev' && !/^U:/.test(g.key)); Lines.keep(Ed.p); if (old && ln(old).length) { const was = new Set(ln(old).map(g => g.key)), add = makeGroups(Ed.p, makeLinks(Ed.p)).filter(g => g.kind !== 'dev' && !/^U:/.test(g.key) && !was.has(g.key)); if (add.length) setTimeout(() => toast(tr`В щите новая линия: ${lower(add[0].t)}`), 60); } } // линия появилась не просто так: сказать об этом
     const n = Ed.shot(); if (n !== Ed.snap0) { Ed.hist.push(Ed.snap0); if (Ed.hist.length > 80) Ed.hist.shift(); Ed.redo = []; Ed.snap0 = n; touch(Ed.p); }
   },
   step(from, to) { if (!from.length) return; to.push(Ed.snap0); Ed.snap0 = from.pop(); Object.assign(Ed.p, JSON.parse(Ed.snap0)); if (!by(Ed.p.floors, Ed.f)) Ed.f = Ed.p.floors[0].id; Ed.sel = null; touch(Ed.p); if (cur()?.t === 'elev') return render(); Ed.bar(); Ed.dock(); Ed.draw(); },
@@ -28,17 +28,17 @@ const Ed = {
   // ---------- разметка экрана ----------
   view() {
     const p = Ed.p; hd.innerHTML = ''; Ed.bar();
-    mn.innerHTML = `<div class="pmodes">${seg('emode', [['rooms', `${I.plan}Комнаты`], ['pts', `${I.dot}Точки`], ['wires', `${I.wire}Кабель`]], Ed.mode)}</div><div class="pbox"><canvas aria-label="План объекта. Нажимайте, чтобы ставить и выбирать точки"></canvas><div id="eov"></div></div><div class="dock"></div>`;
+    mn.innerHTML = `<div class="pmodes">${seg('emode', [['rooms', `${I.plan}${tr`Комнаты`}`], ['pts', `${I.dot}${tr`Точки`}`], ['wires', `${I.wire}${tr`Кабель`}`]], Ed.mode)}</div><div class="pbox"><canvas aria-label="${tr`План объекта. Нажимайте, чтобы ставить и выбирать точки`}"></canvas><div id="eov"></div></div><div class="dock"></div>`;
     Ed.cv = $('.pbox canvas'); Ed.bind(Ed.cv); Ed.dock(); requestAnimationFrame(() => { if (!Ed.V) Ed.fit(); else Ed.draw(); });
   },
-  bar() { hd.innerHTML = head(esc(Ed.p.name || kindT(Ed.p)), '', `<button class="ib" data-a="eundo" aria-label="Отменить" ${Ed.hist.length ? '' : 'disabled'}>${I.undo}</button><button class="ib" data-a="eredo" aria-label="Вернуть" ${Ed.redo.length ? '' : 'disabled'}>${I.redo}</button><button class="ib" data-a="emenu" aria-label="Ещё">${I.gear}</button>`); },
+  bar() { hd.innerHTML = head(esc(Ed.p.name || kindT(Ed.p)), '', `<button class="ib" data-a="eundo" aria-label="${tr`Отменить`}" ${Ed.hist.length ? '' : 'disabled'}>${I.undo}</button><button class="ib" data-a="eredo" aria-label="${tr`Вернуть`}" ${Ed.redo.length ? '' : 'disabled'}>${I.redo}</button><button class="ib" data-a="emenu" aria-label="${tr`Ещё`}">${I.gear}</button>`); },
   size() { return [Ed.cv.clientWidth, Ed.cv.clientHeight]; },
   fit() { const [w, h] = Ed.size(); Ed.V = fitView(Ed.p, Ed.f, w, h, [26, 24, 58, 24]); Ed.draw(); },
   over() {
     const p = Ed.p, c = Ed.mode === 'rooms' ? null : calc(p), o = $('#eov'); if (!o) return; const a = Ed.arm, many = p.floors.length > 1 || p.kind === 'house';
-    const pill = !a ? '' : a.k === 'pt' ? `Ставлю: ${lower(PT[a.type].s)}. Нажмите на план` : a.k === 'open' ? (a.kind === 'win' ? 'Нажмите на стену: окно' : a.kind === 'pass' ? 'Нажмите на стену: проём' : 'Нажмите на стену: дверь') : a.k === 'draw' ? 'Проведите по диагонали комнаты' : 'Нажмите на светильники';
-    const st = Ed.mode === 'rooms' ? (p.rooms.length ? `<span class="pstat">${num(rnd(Obj.area(p), 0.1))} м²</span>` : '') : Ed.mode === 'wires' ? `<span class="pstat">${cnt(Math.ceil(c.cnt.total), 'метр', 'метра', 'метров')} кабеля</span>` : p.pts.length ? `<button class="pstat ${c.checks.bad ? 'bad' : c.checks.warn ? 'warn' : ''}" data-a="echecks">${c.checks.bad || c.checks.warn ? I.warn + cnt(c.checks.bad + c.checks.warn, 'замечание', 'замечания', 'замечаний') : I.ok + 'По нормам'}</button>` : '';
-    o.innerHTML = `${pill ? `<div class="pill" role="status"><span class="cut">${pill}</span><button data-a="edisarm" aria-label="Закончить">${I.x}</button></div>` : ''}${st}${many ? `<div class="fabs top"><button class="fab" data-a="efloors" aria-label="Этажи">${esc((by(p.floors, Ed.f) || {}).t || '')}</button></div>` : ''}<div class="fabs"><button class="fab" data-a="efit" aria-label="Показать весь план">${I.fit}</button></div>`;
+    const pill = !a ? '' : a.k === 'pt' ? tr`Ставлю: ${lower(PT[a.type].s)}. Нажмите на план` : a.k === 'open' ? (a.kind === 'win' ? tr`Нажмите на стену: окно` : a.kind === 'pass' ? tr`Нажмите на стену: проём` : tr`Нажмите на стену: дверь`) : a.k === 'draw' ? tr`Проведите по диагонали комнаты` : tr`Нажмите на светильники`;
+    const st = Ed.mode === 'rooms' ? (p.rooms.length ? `<span class="pstat">${tr`${num(rnd(Obj.area(p), 0.1))} м²`}</span>` : '') : Ed.mode === 'wires' ? `<span class="pstat">${tr`${cnt(Math.ceil(c.cnt.total), tr`метр`, 'метра', 'метров')} кабеля`}</span>` : p.pts.length ? `<button class="pstat ${c.checks.bad ? 'bad' : c.checks.warn ? 'warn' : ''}" data-a="echecks">${c.checks.bad || c.checks.warn ? I.warn + cnt(c.checks.bad + c.checks.warn, tr`замечание`, 'замечания', 'замечаний') : I.ok + tr`По нормам`}</button>` : '';
+    o.innerHTML = `${pill ? `<div class="pill" role="status"><span class="cut">${pill}</span><button data-a="edisarm" aria-label="${tr`Закончить`}">${I.x}</button></div>` : ''}${st}${many ? `<div class="fabs top"><button class="fab" data-a="efloors" aria-label="${tr`Этажи`}">${esc((by(p.floors, Ed.f) || {}).t || '')}</button></div>` : ''}<div class="fabs"><button class="fab" data-a="efit" aria-label="${tr`Показать весь план`}">${I.fit}</button></div>`;
   },
 
   // ---------- рисование ----------
@@ -50,7 +50,7 @@ const Ed = {
     if (ob && ob.k === 'pt' && m === 'pts' && !Ed.arm) Ed.drawPtDims(g, ob.o, V, L);
     if (Ed.arm && Ed.arm.k === 'link') { const K = c.links.get(Ed.arm.sw) || [], on = K[Ed.arm.gang] || []; for (const e of Ed.lay) if (isLamp(e.pt)) { g.beginPath(); g.arc(e.cx, e.cy, 15, 0, 7); g.lineWidth = 2.5; g.setLineDash(on.includes(e.pt.id) ? [] : [4, 4]); g.strokeStyle = on.includes(e.pt.id) ? '#E0A100' : L.mut; g.stroke(); g.setLineDash([]); } }
     if (Ed.drag && Ed.drag.guides) { g.strokeStyle = L.sel; g.lineWidth = 1; g.setLineDash([5, 4]); for (const l of Ed.drag.guides) { const a = toPx(V, l[0]), b = toPx(V, l[1]); g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); } g.setLineDash([]); }
-    if (Ed.drag && Ed.drag.rect) { const r = Ed.drag.rect, a = toPx(V, P(r.x0, r.y0)), b = toPx(V, P(r.x1, r.y1)); g.fillStyle = L.selbg; g.strokeStyle = L.sel; g.lineWidth = 2; g.fillRect(a.x, a.y, b.x - a.x, b.y - a.y); g.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y); txt(g, `${mTxt(r.x1 - r.x0)} × ${mTxt(r.y1 - r.y0)} м`, (a.x + b.x) / 2, (a.y + b.y) / 2, 15, L.ink, { halo: L.halo, w: 800 }); }
+    if (Ed.drag && Ed.drag.rect) { const r = Ed.drag.rect, a = toPx(V, P(r.x0, r.y0)), b = toPx(V, P(r.x1, r.y1)); g.fillStyle = L.selbg; g.strokeStyle = L.sel; g.lineWidth = 2; g.fillRect(a.x, a.y, b.x - a.x, b.y - a.y); g.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y); txt(g, tr`${mTxt(r.x1 - r.x0)} × ${mTxt(r.y1 - r.y0)} м`, (a.x + b.x) / 2, (a.y + b.y) / 2, 15, L.ink, { halo: L.halo, w: 800 }); }
     Ed.over();
   },
   handles(r) { return r.pts.map((_, i) => { const l = Geo.wall(r.pts, i), f = Geo.frame(r.pts, i), q = toPx(Ed.V, Geo.at(r.pts, i, l / 2)); return { i, x: q.x - f.nx * 2, y: q.y - f.ny * 2, f, len: l * Ed.V.s }; }).filter(h => h.len > 30); },
@@ -92,10 +92,10 @@ const Ed = {
   hitOpen(q) { const m = toM(Ed.V, q); let b = null; for (const o of Ed.p.opens) { const r = Obj.room(Ed.p, o.room); if (!r || r.f !== Ed.f) continue; const n = Geo.near(Geo.at(r.pts, o.wall, o.u - o.w / 2, -.07), Geo.at(r.pts, o.wall, o.u + o.w / 2, -.07), m); if (n.d * Ed.V.s < 16 && (!b || n.d < b[0])) b = [n.d, o]; } return b && b[1]; },
   tap(q) {
     const a = Ed.arm, m = toM(Ed.V, q), p = Ed.p;
-    if (a && a.k === 'pt') { const near = Ed.hitPt(q, 13); if (near) { Ed.sel = near.id; Ed.arm = null; Ed.cat = ptCat(near); } else { const t = Ed.put(a.type, m); if (!t) return toast('Нажмите внутри комнаты'); navigator.vibrate?.(12); Ed.sel = null; Ed.commit(); return Ed.sayFrame(t, 1); } return Ed.commit(); }
-    if (a && a.k === 'open') { const o = Ed.putOpen(a.kind, m); if (!o) return toast('Нажмите ближе к стене'); Ed.sel = o.id; Ed.arm = null; return Ed.commit(); }
+    if (a && a.k === 'pt') { const near = Ed.hitPt(q, 13); if (near) { Ed.sel = near.id; Ed.arm = null; Ed.cat = ptCat(near); } else { const t = Ed.put(a.type, m); if (!t) return toast(tr`Нажмите внутри комнаты`); navigator.vibrate?.(12); Ed.sel = null; Ed.commit(); return Ed.sayFrame(t, 1); } return Ed.commit(); }
+    if (a && a.k === 'open') { const o = Ed.putOpen(a.kind, m); if (!o) return toast(tr`Нажмите ближе к стене`); Ed.sel = o.id; Ed.arm = null; return Ed.commit(); }
     if (a && a.k === 'link') { const t = Ed.hitPt(q); if (t && isLamp(t)) Ed.toggleLink(t); return; }
-    if (a && a.k === 'draw') return toast('Проведите пальцем: от угла к углу комнаты');
+    if (a && a.k === 'draw') return toast(tr`Проведите пальцем: от угла к углу комнаты`);
     if (Ed.mode === 'rooms') { const d = (Ed.dims || []).find(d => hyp(d.x - q.x, d.y - q.y) < 22); if (d) return Ed.askWall(d.r, d.i); const o = Ed.hitOpen(q), r = Obj.roomAt(p, Ed.f, m); Ed.sel = o ? o.id : r ? (Ed.sel === r.id ? null : r.id) : null; }
     else if (Ed.mode === 'pts') { const t = Ed.hitPt(q) || Ed.hitMark(q), r = Obj.roomAt(p, Ed.f, m); if (t) { Ed.sel = t.id; Ed.cat = ptCat(t); } else Ed.sel = r && Ed.sel !== r.id && !Ed.obj() ? r.id : null; }
     else { const t = Ed.hitPt(q), c = calc(p), g = t && (c.byPt.get(t.id) || c.w.lows.find(l => l.pt === t) || c.w.ctl.find(l => l.pt === t) || c.w.eq.find(l => l.pt === t)); Ed.group = g ? (Ed.group === g.key ? null : g.key) : null; }
@@ -126,7 +126,7 @@ const Ed = {
   },
   drop() {
     const d = Ed.drag; Ed.drag = null; if (!d) return;
-    if (d.k === 'rect') { const r = d.rect; if (!r || r.x1 - r.x0 < 0.5 || r.y1 - r.y0 < 0.5) { Ed.draw(); return toast('Слишком маленькая комната'); } Ed.arm = null; return Ed.roomSheet(null, r); }
+    if (d.k === 'rect') { const r = d.rect; if (!r || r.x1 - r.x0 < 0.5 || r.y1 - r.y0 < 0.5) { Ed.draw(); return toast(tr`Слишком маленькая комната`); } Ed.arm = null; return Ed.roomSheet(null, r); }
     if (d.k === 'room' || d.k === 'wall') for (const r of p_rooms()) Ed.pullIn(r); Ed.commit(); if (d.k === 'pt') Ed.sayFrame(d.t, d.fr ? d.fr.length : 1);
     function p_rooms() { return Obj.rooms(Ed.p, Ed.f); }
   },
@@ -153,7 +153,7 @@ const Ed = {
     const pos = Ed.holdAll(), n = r.pts.length, F = Geo.frame(r.pts, i), k = len - F.len; if (Math.abs(k) < 0.001) return; const B = Geo.bounds(r.pts);
     // двигаем всё, что дальше по направлению стены от её начала (вправо или вниз)
     const fwd = F.dx + F.dy > 0, o = fwd ? F.a : F.b, dir = fwd ? P(F.dx, F.dy) : P(-F.dx, -F.dy), lim = F.len / 2; const M = r.pts.map(q => (q.x - o.x) * dir.x + (q.y - o.y) * dir.y > lim); r.pts = r.pts.map((q, j) => M[j] ? P(rnd(q.x + dir.x * k, 0.001), rnd(q.y + dir.y * k, 0.001)) : q);
-    if (Geo.selfCross(r.pts) || Geo.area(r.pts) < 0.3) { toast('Такой размер не получится'); Object.assign(Ed.p, JSON.parse(Ed.snap0)); return false; } Ed.place(pos, r); Ed.push(r, Math.abs(dir.x) > .5 ? 'x' : 'y', k, B); for (const q of Obj.rooms(Ed.p, r.f)) Ed.pullIn(q); return true;
+    if (Geo.selfCross(r.pts) || Geo.area(r.pts) < 0.3) { toast(tr`Такой размер не получится`); Object.assign(Ed.p, JSON.parse(Ed.snap0)); return false; } Ed.place(pos, r); Ed.push(r, Math.abs(dir.x) > .5 ? 'x' : 'y', k, B); for (const q of Obj.rooms(Ed.p, r.f)) Ed.pullIn(q); return true;
   },
   shiftRoom(r, dx, dy) { r.pts = Geo.move(r.pts, dx, dy); for (const t of Ed.p.pts) if (t.room === r.id && t.wall == null) { t.x = rnd(t.x + dx); t.y = rnd(t.y + dy); } },
   /** Раздвинуть комнаты по оси, если новая на них наехала; при уменьшении — подтянуть прижатых соседей. */
@@ -172,9 +172,9 @@ const Ed = {
   /** Лист комнаты: тип, имя, размеры. rect — уже нарисованный прямоугольник. */
   roomSheet(r, rect) {
     const f = { type: r ? r.type : Ed.last, t: r ? r.t : '', w: rect ? rect.x1 - rect.x0 : 0, h: rect ? rect.y1 - rect.y0 : 0 }; if (!r && !rect) { f.w = ROOM[f.type].w; f.h = ROOM[f.type].h; } if (!r) f.t = Ed.freeName(f.type);
-    const body = () => `${shHead(r ? 'Комната' : 'Новая комната')}<div class="chips">${Object.entries(ROOM).filter(([k]) => Ed.p.kind === 'house' || !['garage', 'stairs', 'out', 'tech'].includes(k) || k === f.type).map(([k, d]) => `<button class="chip ${f.type === k ? 'on' : ''}" data-s="type" data-k="${k}">${d.t}</button>`).join('')}</div>
-      <label class="fld">Название<input class="in" id="rN" value="${esc(f.t)}" autocomplete="off"></label><div class="chips">${ROOM[f.type].names.length > 1 ? ROOM[f.type].names.map(n => `<button class="chip ${f.t === n ? 'on' : ''}" data-s="name" data-k="${n}">${n}</button>`).join('') : ''}</div>
-      ${r ? '' : `<div class="g2"><label class="fld">Ширина, м<input class="in n" id="rW" inputmode="decimal" value="${numTxt(rnd(f.w, 0.01))}"></label><label class="fld">Длина, м<input class="in n" id="rH" inputmode="decimal" value="${numTxt(rnd(f.h, 0.01))}"></label></div><p class="sm">Можно в метрах «3,45» или в сантиметрах «345».</p>`}<button class="btn p" data-s="ok">${r ? 'Готово' : 'Добавить'}</button>`;
+    const body = () => `${shHead(r ? tr`Комната` : tr`Новая комната`)}<div class="chips">${Object.entries(ROOM).filter(([k]) => Ed.p.kind === 'house' || !['garage', 'stairs', 'out', 'tech'].includes(k) || k === f.type).map(([k, d]) => `<button class="chip ${f.type === k ? 'on' : ''}" data-s="type" data-k="${k}">${d.t}</button>`).join('')}</div>
+      <label class="fld">${tr`Название`}<input class="in" id="rN" value="${esc(f.t)}" autocomplete="off"></label><div class="chips">${ROOM[f.type].names.length > 1 ? ROOM[f.type].names.map(n => `<button class="chip ${f.t === n ? 'on' : ''}" data-s="name" data-k="${n}">${n}</button>`).join('') : ''}</div>
+      ${r ? '' : `<div class="g2"><label class="fld">${tr`Ширина, м`}<input class="in n" id="rW" inputmode="decimal" value="${numTxt(rnd(f.w, 0.01))}"></label><label class="fld">${tr`Длина, м`}<input class="in n" id="rH" inputmode="decimal" value="${numTxt(rnd(f.h, 0.01))}"></label></div><p class="sm">${tr`Можно в метрах «3,45» или в сантиметрах «345».`}</p>`}<button class="btn p" data-s="ok">${r ? tr`Готово` : tr`Добавить`}</button>`;
     sheet(body(), (k, close, box, b) => {
       f.t = $('#rN', box).value; if (!r) { f.w = parseLen($('#rW', box).value) || f.w; f.h = parseLen($('#rH', box).value) || f.h; }
       if (k === 'type') { const was = f.type; f.type = b.dataset.k; if (!f.t || ROOM[was].names.some(n => f.t.startsWith(n))) f.t = Ed.freeName(f.type); if (!r && !rect) { f.w = ROOM[f.type].w; f.h = ROOM[f.type].h; } } if (k === 'name') f.t = b.dataset.k;
@@ -185,10 +185,10 @@ const Ed = {
       } const y = box.scrollTop; box.innerHTML = body(); box.scrollTop = y;
     }, { closed: () => Ed.draw() });
   },
-  askWall(r, i) { const l = Geo.wall(r.pts, i); sheet(`${shHead(`Стена ${Geo.wallName(r.pts, i)}`, esc(r.t))}<label class="fld">Длина, м<input class="in" id="wL" inputmode="decimal" value="${numTxt(rnd(l, 0.001))}"></label><p class="sm">Соседние комнаты подвинутся, их размеры не изменятся.</p><button class="btn p" data-s="ok">Готово</button>`, (k, close, box) => { const v = parseLen($('#wL', box).value); close(); if (v && v >= 0.2 && v <= 60) { if (Ed.setWall(r, i, v) !== false) Ed.commit(); else Ed.draw(); } }, { open: b => { const x = $('#wL', b); x.focus(); x.select(); } }); },
+  askWall(r, i) { const l = Geo.wall(r.pts, i); sheet(`${shHead(tr`Стена ${Geo.wallName(r.pts, i)}`, esc(r.t))}<label class="fld">${tr`Длина, м`}<input class="in" id="wL" inputmode="decimal" value="${numTxt(rnd(l, 0.001))}"></label><p class="sm">${tr`Соседние комнаты подвинутся, их размеры не изменятся.`}</p><button class="btn p" data-s="ok">${tr`Готово`}</button>`, (k, close, box) => { const v = parseLen($('#wL', box).value); close(); if (v && v >= 0.2 && v <= 60) { if (Ed.setWall(r, i, v) !== false) Ed.commit(); else Ed.draw(); } }, { open: b => { const x = $('#wL', b); x.focus(); x.select(); } }); },
   /** Вырезать угол: комната становится Г-образной. */
   cutSheet(r) {
-    const B = Geo.bounds(r.pts), f = { c: 2, w: rnd(B.w / 3, 0.05), h: rnd(B.h / 3, 0.05) }, body = () => `${shHead('Вырезать угол', 'Комната станет Г-образной.')}<div class="g2">${[[0, 'Верхний левый'], [1, 'Верхний правый'], [3, 'Нижний левый'], [2, 'Нижний правый']].map(([k, t]) => `<button class="btn ${f.c === k ? 'p' : ''}" data-s="c" data-k="${k}">${t}</button>`).join('')}</div><div class="g2"><label class="fld">По ширине, м<input class="in n" id="cW" inputmode="decimal" value="${numTxt(f.w)}"></label><label class="fld">По длине, м<input class="in n" id="cH" inputmode="decimal" value="${numTxt(f.h)}"></label></div><button class="btn p" data-s="ok">Вырезать</button>`;
+    const B = Geo.bounds(r.pts), f = { c: 2, w: rnd(B.w / 3, 0.05), h: rnd(B.h / 3, 0.05) }, body = () => `${shHead(tr`Вырезать угол`, tr`Комната станет Г-образной.`)}<div class="g2">${[[0, tr`Верхний левый`], [1, tr`Верхний правый`], [3, tr`Нижний левый`], [2, tr`Нижний правый`]].map(([k, t]) => `<button class="btn ${f.c === k ? 'p' : ''}" data-s="c" data-k="${k}">${t}</button>`).join('')}</div><div class="g2"><label class="fld">${tr`По ширине, м`}<input class="in n" id="cW" inputmode="decimal" value="${numTxt(f.w)}"></label><label class="fld">${tr`По длине, м`}<input class="in n" id="cH" inputmode="decimal" value="${numTxt(f.h)}"></label></div><button class="btn p" data-s="ok">${tr`Вырезать`}</button>`;
     sheet(body(), (k, close, box, b) => {
       f.w = parseLen($('#cW', box).value) || f.w; f.h = parseLen($('#cH', box).value) || f.h; if (k === 'c') { f.c = +b.dataset.k; box.innerHTML = body(); return; }
       const w = Math.min(f.w, B.w - 0.4), h = Math.min(f.h, B.h - 0.4), i = f.c, q = r.pts[i], sx = i === 0 || i === 3 ? 1 : -1, sy = i < 2 ? 1 : -1, H = P(q.x + sx * w, q.y), V_ = P(q.x, q.y + sy * h), I_ = P(q.x + sx * w, q.y + sy * h), pos = Ed.holdAll(), old = r.pts.map(a => ({ ...a }));
@@ -233,11 +233,11 @@ const Ed = {
     const s = Frames.snap(p, l, r.id, n.i, n.u, Obj.z(p, l[0]), Math.max(0.1, 14 / Ed.V.s)); for (const t of l) { t.room = r.id; t.wall = n.i; t.f = r.f; } Frames.lay(p, l, s ? s.u : u); return [];
   },
   /** Сказать, что точка встала в общую рамку. */
-  sayFrame(t, was) { const F = Frames.at(Ed.p, t); if (F && F.pts.length > was) toast(`Общая рамка: ${cnt(F.n, 'пост', 'поста', 'постов')}`); },
+  sayFrame(t, was) { const F = Frames.at(Ed.p, t); if (F && F.pts.length > was) toast(tr`Общая рамка: ${cnt(F.n, tr`пост`, 'поста', 'постов')}`); },
   /** Изменить точку, не разорвав рамку: соседи подвинутся. Возвращает false, если рамка вышла бы длиннее пяти постов. */
   inFrame(t, f) {
     const p = Ed.p, F = Frames.at(p, t); if (!F || F.pts.length < 2) { f(); return true; } const left = F.u - F.n * POST / 2, was = clone(t); f(); const l = F.pts.filter(x => p.pts.includes(x)), n = sum(l, Frames.posts);
-    if (n > FRMAX) { for (const k in t) delete t[k]; Object.assign(t, was); toast(`В рамке не больше ${FRMAX} постов`); return false; } if (l.every(Frames.can)) Frames.lay(p, l, left + n * POST / 2); return true;
+    if (n > FRMAX) { for (const k in t) delete t[k]; Object.assign(t, was); toast(tr`В рамке не больше ${FRMAX} постов`); return false; } if (l.every(Frames.can)) Frames.lay(p, l, left + n * POST / 2); return true;
   },
   toggleLink(lamp) {
     const p = Ed.p, a = Ed.arm, sw = by(p.pts, a.sw), c = calc(p), mine = mates(p, c.links, sw).slice(); if (!mine.includes(sw)) mine.push(sw);
