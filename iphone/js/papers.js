@@ -70,8 +70,8 @@ const PAPER = {
     if (!q) B.push(...estRows(p, e), ['sum', [[tr`Получено`, cash(e.paid)], [e.total - e.paid < 0 ? tr`Переплата` : tr`Осталось оплатить`, cash(Math.abs(e.total - e.paid)), true]]]);
     else {
       const L = k => e[k].filter(y => q.cls.includes(clsOf(y)) && !y.off && y.q > 0), own = q.by === 'cls', w = L('work'), m = p.est.mat ? L('mat') : [];
-      if (w.length) B.push(['h', tr`Выполнено`], ['t', own ? [['№', 22], [tr`Работа`, 0], [tr`Количество`, 80, 'r'], [tr`Цена`, 64, 'r'], [tr`Сумма`, 80, 'r']] : [['№', 22], [tr`Работа`, 0], [tr`Количество`, 90, 'r']], w.map((y, j) => [j + 1, y.t, `${num(y.q)} ${y.u}`, ...(own ? [nf0.format(y.p), nf0.format(y.s)] : [])]), { bold: own ? 4 : 2 }]);
-      if (m.length) B.push(['h', tr`Использованы материалы`], ['t', own ? [['№', 22], [tr`Материал`, 0], [tr`Количество`, 80, 'r'], [tr`Цена`, 64, 'r'], [tr`Сумма`, 80, 'r']] : [['№', 22], [tr`Материал`, 0], [tr`Количество`, 90, 'r']], m.map((y, j) => [j + 1, y.t, `${num(y.q)} ${y.u}`, ...(own ? [nf0.format(y.p), nf0.format(y.s)] : [])]), { bold: own ? 4 : 2 }]);
+      if (w.length) B.push(['h', tr`Выполнено`], ['t', own ? [['№', 22], [tr`Работа`, 0], [tr`Количество`, 80, 'r'], [tr`Цена`, 64, 'r'], [tr`Сумма`, 80, 'r']] : [['№', 22], [tr`Работа`, 0], [tr`Количество`, 90, 'r']], w.map((y, j) => [j + 1, y.t, `${num(y.q)} ${y.u}`, ...(own ? [cell(y.p), cell(y.s)] : [])]), { bold: own ? 4 : 2 }]);
+      if (m.length) B.push(['h', tr`Использованы материалы`], ['t', own ? [['№', 22], [tr`Материал`, 0], [tr`Количество`, 80, 'r'], [tr`Цена`, 64, 'r'], [tr`Сумма`, 80, 'r']] : [['№', 22], [tr`Материал`, 0], [tr`Количество`, 90, 'r']], m.map((y, j) => [j + 1, y.t, `${num(y.q)} ${y.u}`, ...(own ? [cell(y.p), cell(y.s)] : [])]), { bold: own ? 4 : 2 }]);
       const sw = sum(w, y => y.s), sm = sum(m, y => y.s), sd = e.sw ? sw * e.disc / e.sw : 0;
       B.push(['sum', [...(own ? [[tr`Работы`, cash(sw)], ...(sd ? [[tr`Скидка ${num(p.est.disc)} %`, '− ' + cash(sd)]] : []), ...(sm ? [[tr`Материалы`, cash(sm)]] : [])] : []), [tr`Стоимость этапа по договору`, cash(x.sum)], ...(x.paid ? [[tr`Оплачено`, cash(x.paid)]] : []), [tr`К оплате`, cash(x.left), true]]], ['p', tr`Стоимость этапа: ${sumWords(x.sum)}.`]);
     }
@@ -100,7 +100,7 @@ const PAPER = {
 };
 /** Смета таблицами и итогом: приложение к договору и итоговый акт. */
 function estRows(p, e) {
-  const cols = [['№', 22], [tr`Наименование`, 0], [tr`Количество`, 78, 'r'], [tr`Цена`, 62, 'r'], [tr`Сумма`, 78, 'r']], T = L => L.filter(x => !x.off && x.q > 0).map((x, i) => [i + 1, x.t, `${num(x.q)} ${x.u}`, nf0.format(x.p), nf0.format(x.s)]);
+  const cols = [['№', 22], [tr`Наименование`, 0], [tr`Количество`, 78, 'r'], [tr`Цена`, 62, 'r'], [tr`Сумма`, 78, 'r']], T = L => L.filter(x => !x.off && x.q > 0).map((x, i) => [i + 1, x.t, `${num(x.q)} ${x.u}`, cell(x.p), cell(x.s)]);
   return [...twoEst(p, e, T).flatMap(([h, r, L]) => [['h', h, r], ['t', cols, L, { bold: 4 }]]), ['sum', [[tr`Работы`, cash(e.sw)], ...(p.est.mat ? [[tr`Материалы`, cash(e.sm)]] : []), ...(e.disc ? [[tr`Скидка ${num(p.est.disc)} %`, '− ' + cash(e.disc)]] : []), [tr`Итого`, cash(e.total), true]]]];
 }
 

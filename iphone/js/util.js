@@ -17,6 +17,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const nf0 = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
 const nf2 = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const nfc = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = v => nf2.format(v);
 const num1 = v => nf1.format(v);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

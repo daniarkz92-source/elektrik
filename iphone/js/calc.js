@@ -223,8 +223,8 @@ function makeEstimate(p, c, prices) {
   const ord = [...prices.keys()], tagN = id => { const m = /\|\D*(\d+)/.exec(id); return m ? +m[1] : 0; }, srt = l => l.sort((a, b) => ord.indexOf(a.pid) - ord.indexOf(b.pid) || tagN(a.id) - tagN(b.id));
   const ex = k => E.extra.filter(x => x.kind === k).map(x => ({ id: x.id, kind: k, t: x.t, u: x.u || tr`шт`, q: x.q, q0: x.q, p: x.p, p0: x.p, s: coin(x.q * x.p), extra: true, eq: x.eq, c: x.c, cat: k === 'work' ? 'work' : 'dev' }));
   const work = srt([...c.cnt.W].map(line('work'))).concat(ex('work')), mat = srt([...c.cnt.M].map(line('mat'))).concat(ex('mat'));
-  const sw = sum(work, x => x.s), sm = sum(mat, x => x.s), disc = coin(sw * (E.disc || 0) / 100);
-  return { work, mat, sw, sm, disc, total: sw - disc + (E.mat ? sm : 0), paid: sum(p.pays, x => x.sum) };
+  const sw = coin(sum(work, x => x.s)), sm = coin(sum(mat, x => x.s)), disc = coin(sw * (E.disc || 0) / 100);
+  return { work, mat, sw, sm, disc, total: coin(sw - disc + (E.mat ? sm : 0)), paid: coin(sum(p.pays, x => x.sum)) };
 }
 
 const Calc = {

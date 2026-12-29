@@ -6,7 +6,7 @@ let S = { v: 1, prices: PRICES.map(x => ({ ...x })), settings: { theme: 'light',
 let memOnly = false; // память телефона недоступна: данные живут, пока открыто окно
 
 // ---------- данные ----------
-function mergePrices(list) { const have = new Map((Array.isArray(list) ? list : []).filter(x => x && x.id).map(x => [x.id, x])); return PRICES.map(x => { const o = have.get(x.id); have.delete(x.id); return o && o.own && isFinite(o.p) ? { ...x, p: +o.p, own: true } : { ...x, p: smp(x.p) }; }).concat([...have.values()].filter(x => x.custom)); }
+function mergePrices(list) { const have = new Map((Array.isArray(list) ? list : []).filter(x => x && x.id).map(x => [x.id, x])); return PRICES.map(x => { const o = have.get(x.id); have.delete(x.id); return o && o.own && isFinite(o.p) ? { ...x, p: +o.p, own: true, ...(o.m ? { m: o.m } : {}), ...(o.sure ? { sure: o.sure } : {}) } : { ...x, p: smp(x.p) }; }).concat([...have.values()].filter(x => x.custom)); }
 /** Настройки первой версии: медный цвет был тогда для всех, поэтому его не переносим. */
 const ownLook = s => { const o = { ...(s || {}) }; if (!o.look) delete o.color; return o; };
 /** Страна из настроек: нормы, деньги, вид телефона. */
@@ -35,7 +35,11 @@ const prices = () => priceMap || (priceMap = new Map(S.prices.map(x => [x.id, x]
 const pricesChanged = () => { priceMap = null; Calc.rev++; saveSoon(); };
 const calc = p => Calc.get(p, prices());
 function touch(p) { p.updated = Math.max(Date.now(), (p.updated || 0) + 1); saveSoon(); }
-const sumTxt = v => (land.cent ? nf2.format(rnd(v, 0.01)) : nf0.format(Math.round(v))) + ' ' + S.settings.cur;
+const sumTxt = v => { v = coin(v); return (v % 1 ? nfc : nf0).format(v) + ' ' + S.settings.cur; };
+/** Цена за штуку или метр: своя цена бывает дробной в любой стране. */
+const cost = v => S.settings.hide ? '••••' : (v % 1 ? nfc : nf0).format(v) + ' ' + S.settings.cur;
+/** Свои цены, которые в десять раз меньше или больше образца: скорее всего ошибка. */
+const oddPrices = () => S.prices.filter(x => { if (!x.own || !(x.p > 0) || x.sure === x.p) return false; const y = by(PRICES, x.id), q = y && y.p ? x.p / smp(y.p) : 1; return q < 0.1 || q > 10; });
 const money = v => S.settings.hide ? '••••' : sumTxt(v);
 
 // ---------- оформление ----------

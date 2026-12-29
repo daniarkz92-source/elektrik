@@ -81,6 +81,24 @@ const refIn = k => ref(k) ? ` (${ref(k)})` : '';
 const nice = v => { if (!v) return 0; const k = Math.pow(10, Math.floor(Math.log10(Math.abs(v))) - 1), r = Math.round(v / k) * k; return land.cent ? Math.max(0.01, rnd(r, 0.01)) : Math.max(1, Math.round(r)); };
 /** Сумма строки сметы: целая, а где деньги «дорогие» — с сотыми. */
 const coin = v => land.cent ? rnd(v, 0.01) : Math.round(v);
+/** Своя цена после пересчёта: три значащие цифры, чтобы не уйти далеко от вписанной. */
+const near = v => { if (!v) return 0; const k = Math.pow(10, Math.floor(Math.log10(Math.abs(v))) - 2), r = Math.round(v / k) * k, s = land.cent ? 0.01 : 0.1; return Math.max(s, rnd(r, s)); };
+/** Вписанная цена: не мельче копейки. */
+const cents = v => v > 0 ? Math.max(0.01, rnd(v, 0.01)) : v;
+/** Число в колонке «Цена» или «Сумма»: где деньги «дорогие», всегда с копейками, иначе — только если они есть. */
+const cell = v => (land.cent ? nfc : nf2).format(v);
+const rateOf = id => id === 'KZ' ? 1 : id === land.id ? landRate : COUNTRY[id].rate;
+// Память вписанной суммы: в какой стране и сколько вписал мастер ({ l, p, r }), чему равна сейчас (v, at). was — та же сумма до «числа не трогать».
+// Каждый пересчёт идёт от вписанного числа, поэтому смена страны туда и обратно ничего не портит. Число поправили — память начинается заново.
+const memOf = (v, m) => m && m.v === v && m.at === land.id && m.p > 0 && m.r > 0 && COUNTRY[m.l] ? m : { l: land.id, p: v, r: rateOf(land.id) };
+/** Надо ли спрашивать про число при переезде в страну id: спрашиваем, только если его вписали здесь. */
+const carryAsk = (v, m, id) => { if (!v) return false; const s = memOf(v, m); return s.l === land.id && !(s.was && s.was.l === id); };
+/** Перенести число в страну id. Возвращает [число, память]. conv — пересчитать по курсу, round — как округлять (в деньгах новой страны). */
+function carry(v, m, id, conv) {
+  if (!v) return () => [v, null]; let s = memOf(v, m), r = round => round(s.p * s.r / (id === 'KZ' ? 1 : COUNTRY[id].rate)); const o = ({ l, p, r, was }) => ({ l, p, r, ...(was ? { was } : {}) });
+  if (s.l === id) r = () => s.p; else if (s.was && s.was.l === id) { s = s.was; r = () => s.p; } else if (!conv && s.l === land.id) { s = { l: id, p: v, r: id === 'KZ' ? 1 : COUNTRY[id].rate, was: { l: s.l, p: s.p, r: s.r } }; r = () => v; }
+  return round => { const n = r(round); return [n, { ...o(s), v: n, at: id }]; };
+}
 
 // ---------- телефон ----------
 const telDial = c => Object.values(COUNTRY).find(x => x.id === c);
