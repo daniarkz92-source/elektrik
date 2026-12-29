@@ -92,7 +92,8 @@ function makePanel(p, groups, load) {
   while (rows.length < bx[2]) rows.push([]);
   // нагрузка: сумма мощностей и коэффициент спроса квартиры
   const kits = uniq(groups.filter(g => g.kit).map(g => g.rooms[0] && g.rooms[0].id)).length;
-  const decl = sum(groups, g => g.kw) + 2.2 * kits + groups.filter(g => g.kind === 'sock' && !g.kit && g.posts).length, ks = El.ks(decl), calc = decl * ks;
+  const sl = groups.filter(g => g.kind === 'sock' && !g.kit && g.posts), lines_ = S_.sep ? Math.min(sl.length, partsOf(sum(sl, g => g.posts), uniq(sl.flatMap(g => g.pts.filter(isSock).map(t => t.room))).length)) : sl.length; // свои линии у каждой комнаты не прибавляют квартире нагрузки
+  const decl = sum(groups, g => g.kw) + 2.2 * kits + lines_, ks = El.ks(decl), calc = decl * ks;
   const v = Object.values(load).sort((a, b) => b - a), imb = ph3 && v[0] > 0 ? (v[0] - v[2]) / v[0] : 0;
   return { main, items, units, rows, box: bx[0], perRow: bx[1], mods, free: bx[0] - mods, decl, ks, calc, ib: El.ib(calc, S_.ph), load, imb, rcds, ph3, master, buses };
 }
@@ -100,13 +101,13 @@ function makePanel(p, groups, load) {
 // ---------- проверки ----------
 const hasKit = (p, r) => sum(p.pts.filter(t => t.room === r.id && (isSock(t) || (ptCat(t) === 'dev' && !['hob', 'stove', 'warm', 'fan'].includes(t.type)))), t => isSock(t) ? Obj.posts(t) : 1);
 const RULES = [
-  ['panel', tr`Щит стоит на плане`, '', (p, c) => c.w.panel || !p.pts.length ? [] : [{ s: 'bad', t: tr`На плане нет щита`, d: tr`Поставьте щит: от него считаются трассы, метраж кабеля и группы.`, go: { mode: 'pan' } }]],
+  ['panel', tr`Щит стоит на плане`, '', (p, c) => c.w.panel || !p.pts.some(t => ptCat(t) !== 'mark') ? [] : [{ s: 'bad', t: tr`На плане нет щита`, d: tr`Поставьте щит: от него считаются трассы, метраж кабеля и группы.`, go: { mode: 'pan' } }]],
   ['sock', tr`Розеток не меньше нормы`, () => trRef(NR.sock.src), (p, c) => p.rooms.flatMap(r => {
     const need = sockNeed(r); if (!need) return []; const kit = r.type === 'kitchen', has = kit ? hasKit(p, r) : p.pts.filter(t => t.room === r.id && isSock(t)).length;
     return has >= need ? [] : [{ s: 'warn', t: tr`${r.t}: розеток ${has}, нужно ${need}`, d: NR.sock.d[r.type], go: { room: r.id } }];
   })],
   ['reach', tr`До розетки не дальше 4 м`, () => trRef(NR.sock.src), (p, c) => !NR.reach ? null : p.rooms.filter(r => ['room', 'kitchen'].includes(r.type)).flatMap(r => { const d = farSock(p, r); return !d || d <= NR.reach + 0.05 ? [] : [{ s: 'warn', t: tr`${r.t}: до ближайшей розетки ${num1(d)} м`, d: tr`По норме от любого места комнаты до розетки не больше ${NR.reach} м. Поставьте ещё одну у дальней стены.`, go: { room: r.id } }]; })],
-  ['ip', tr`Во влажных комнатах розетки IP44`, () => tr`правило монтажа` + (ref('zone') ? `; ${tr`зоны:`} ` + ref('zone') : ''), (p, c) => p.pts.filter(t => ['sock', 'sockk', 'sockf'].includes(t.type) && ['bath', 'wc'].includes((Obj.room(p, t.room) || {}).type)).map(t => ({ s: 'warn', t: tr`${Obj.room(p, t.room).t}: обычная розетка`, d: tr`Рядом с водой надёжнее влагозащищённая розетка IP44 с крышкой: брызги не попадут на контакты.`, go: { pt: t.id }, fix: [tr`Заменить на IP44`, 'ip44', t.id] }))],
+  ['ip', tr`Во влажных комнатах розетки IP44`, () => tr`правило монтажа` + (ref('zone') ? `; ${tr`зоны:`} ` + ref('zone') : ''), (p, c) => p.pts.filter(t => ['sock', 'sockk', 'sockf', 'socko'].includes(t.type) && ['bath', 'wc'].includes((Obj.room(p, t.room) || {}).type)).map(t => ({ s: 'warn', t: tr`${Obj.room(p, t.room).t}: обычная розетка`, d: tr`Рядом с водой надёжнее влагозащищённая розетка IP44 с крышкой: брызги не попадут на контакты.`, go: { pt: t.id }, fix: [tr`Заменить на IP44`, 'ip44', t.id] }))],
   ['trafo', tr`Розетки в ванной через разделительный трансформатор`, () => ref('zone'), (p, c) => !NR.trafo ? null : p.rooms.filter(r => r.type === 'bath').flatMap(r => { const l = p.pts.filter(t => t.room === r.id && (isSock(t) || VIA[t.type])); return l.length ? [{ s: 'warn', t: tr`${r.t}: розетка без разделительного трансформатора`, d: tr`По нормам Узбекистана розетку в ванной ставят только через разделительный трансформатор. Вынесите её за дверь или поставьте трансформатор.`, go: { pt: l[0].id } }] : []; })],
   ['zone', tr`До ванны и душа не меньше 60 см`, () => ref('zone'), (p, c) => p.pts.filter(t => (isSock(t) || isCtl(t) || VIA[t.type]) && t.room).flatMap(t => {
     const q = Obj.pos(p, t), m = p.pts.filter(b => (b.type === 'bath' || b.type === 'shower') && b.f === t.f && b.room === t.room).map(b => distMark(b, q)).sort((a, b) => a - b)[0];
@@ -115,13 +116,14 @@ const RULES = [
   ['swwet', tr`Выключатели и щит вынесены из санузлов`, () => ref('swwet'), (p, c) => p.pts.filter(t => t.room && ['bath', 'wc'].includes((Obj.room(p, t.room) || {}).type) && (t.type === 'panel' || t.type === 'warm' || (isCtl(t) && PT[t.type].wall))).map(t => ({ s: t.type === 'panel' ? 'bad' : 'warn', t: tr`${Obj.room(p, t.room).t}: ${t.type === 'warm' ? tr`терморегулятор` : lower(PT[t.type].t)} внутри`, d: tr`В ванной, туалете и душевой щиты, выключатели и терморегуляторы не ставят. Вынесите в коридор, к двери.`, go: { pt: t.id } }))],
   ['gas', tr`До газовой трубы не меньше 50 см`, () => ref('gas'), (p, c) => p.pts.filter(t => (isSock(t) || isCtl(t) || VIA[t.type] || t.type === 'panel')).flatMap(t => { const q = Obj.pos(p, t), m = p.pts.filter(b => b.type === 'gas' && b.f === t.f).map(b => distMark(b, q)).sort((a, b) => a - b)[0]; return m == null || m >= 0.495 ? [] : [{ s: 'bad', t: tr`${Obj.name(t)} в ${Math.round(m * 100)} см от газовой трубы`, d: tr`От выключателей, розеток и щита до газовой трубы нужно не меньше 50 см.`, go: { pt: t.id } }]; })],
   ['light', tr`В каждой комнате есть свет и выключатель`, '', (p, c) => {
-    const on = new Set([...c.links.values()].flat(2)), res = [];
-    for (const r of p.rooms) { if (['out', 'balcony', 'stairs'].includes(r.type)) continue; if (p.pts.length && !p.pts.some(t => t.room === r.id && isLamp(t) && t.type !== 'fan')) res.push({ s: 'warn', t: tr`${r.t}: нет света`, d: tr`Поставьте светильник или люстру.`, go: { room: r.id } }); }
+    const on = new Set([...c.links.values()].flat(2)), res = [], any = p.pts.some(t => ptCat(t) !== 'mark');
+    for (const r of p.rooms) { if (['out', 'balcony', 'stairs'].includes(r.type)) continue; if (any && !p.pts.some(t => t.room === r.id && isLamp(t) && t.type !== 'fan')) res.push({ s: 'warn', t: tr`${r.t}: нет света`, d: tr`Поставьте светильник или люстру.`, go: { room: r.id } }); }
     const miss = p.pts.filter(t => isLamp(t) && !on.has(t.id)); for (const id of uniq(miss.map(t => t.room))) { const l = miss.filter(t => t.room === id), r = Obj.room(p, id); res.push({ s: 'warn', t: tr`${r ? r.t : tr`Без комнаты`}: ${l.length === 1 ? lower(PT[l[0].type].s) : cnt(l.length, tr`светильник`, 'светильника', 'светильников')} без выключателя`, d: tr`Поставьте выключатель в комнате или снаружи у двери: программа свяжет их сама.`, go: { pt: l[0].id } }); }
     return res;
   }],
   ['idle', tr`Каждый выключатель что-то включает`, '', (p, c) => p.pts.filter(t => isSw(t) && !(c.links.get(t.id) || []).flat().length).map(t => ({ s: 'info', t: tr`${(Obj.room(p, t.room) || { t: tr`План` }).t}: выключатель ничего не включает`, d: tr`Откройте выключатель и отметьте светильники, или уберите его.`, go: { pt: t.id } }))],
   ['btn', tr`Кнопки без фиксации работают через импульсное реле`, tr`правило монтажа`, (p, c) => c.groups.filter(g => g.ctl !== 'imp' && g.pts.some(t => t.type === 'btn')).map(g => ({ s: 'warn', t: tr`Гр. ${g.no}: кнопке нужно импульсное реле`, d: impOk(g) ? tr`Кнопка без фиксации отпускается сама и свет не держит. Реле в щите переключает его каждым нажатием. Остальные выключатели этой линии тоже станут кнопками.` : tr`Кнопка без фиксации сама свет не держит, а на этой линии есть диммер или датчик: реле с ними не работает. Перенесите кнопку и её светильники в другую группу.`, go: { g: g.key }, ...(impOk(g) ? { fix: [tr`Поставить импульсное реле`, 'imp', g.key] } : {}) }))],
+  ['drv', tr`Блоку питания ленты есть место в слаботочном щите`, '', (p, c) => { const l = p.pts.filter(t => t.type === 'led' && t.drv === 'low'); return !l.length ? null : p.pts.some(t => t.type === 'lowp') ? [] : [{ s: 'warn', t: tr`Нет слаботочного щита для блока питания ленты`, d: tr`У ленты выбрано «драйвер в слаботочном щите», а щита на плане нет: кабель пока посчитан от электрощита.`, go: { pt: l[0].id }, fix: [tr`Поставить слаботочный щит`, 'lowp'] }]; }],
   ['cross', tr`Перекрёстный стоит между двумя проходными`, tr`правило монтажа`, (p, c) => {
     const seen = new Set(), res = []; for (const t of p.pts) { if ((t.type !== 'swp' && t.type !== 'swx') || seen.has(t.id)) continue; const M = mates(p, c.links, t); M.forEach(x => seen.add(x.id)); if (!(c.links.get(t.id) || []).flat().length) continue; const a = M.filter(x => x.type === 'swp'), x = M.filter(x => x.type === 'swx'), r = (Obj.room(p, t.room) || { t: tr`План` }).t;
       if (x.length && a.length < 2) res.push({ s: 'warn', t: tr`${r}: перекрёстному не хватает проходных`, d: tr`Перекрёстный выключатель работает только между двумя проходными, а на этих светильниках проходных ${a.length}. Поставьте проходные в начале и в конце.`, go: { pt: x[0].id } });
@@ -160,7 +162,7 @@ function farSock(p, r) { const S_ = p.pts.filter(t => t.room === r.id && (isSock
 /** Средний из нескольких проходных: он ближе всех к остальным. */
 const midSw = (p, l) => l.map(t => { const a = Obj.pos(p, t); return [sum(l, x => { const b = Obj.pos(p, x); return hyp(a.x - b.x, a.y - b.y); }), t]; }).sort((a, b) => a[0] - b[0])[0][1];
 /** Расстояние от точки до края ванны, душа или трубы, м. */
-function distMark(b, q) { const t = PT[b.type], w = (b.rot ? t.d : t.w) / 2, h = (b.rot ? t.w : t.d) / 2; return hyp(Math.max(0, Math.abs(q.x - b.x) - w), Math.max(0, Math.abs(q.y - b.y) - h)); }
+function distMark(b, q) { const m = markSize(b), w = m.w / 2, h = m.d / 2; return hyp(Math.max(0, Math.abs(q.x - b.x) - w), Math.max(0, Math.abs(q.y - b.y) - h)); }
 const SEV = { bad: 0, warn: 1, info: 2 };
 /** Имя замечания: правило и место. Номера групп меняются, поэтому группа называется своим ключом. */
 const issKey = (p, x) => [x.id, x.go.pt || x.go.room || x.go.g || ''].join('|') + (x.fix && x.fix[1] + (x.fix[2] || '') || '');
@@ -182,30 +184,32 @@ function makeCounts(p, c) {
   for (const g of c.groups) { add(kab, g.cab, g.len); const d = g.n === 5 || g.s >= 6 ? 25 : g.s >= 2.5 ? 20 : 16; for (const s of g.segs) if (!s.dir && s.m !== 'wall') g16[d] += s.plan * s.cnt; }
   for (const l of w.ctl) { add(kab, l.cab, l.len); if (l.seg.m !== 'wall') g16[16] += l.seg.plan; }
   for (const g of c.groups) if (g.ctl === 'cont' && g.segs[0]) add(kab, cabKey(3, 1.5), g.segs[0].len); // сигнал к контактору от терморегулятора или выключателя
+  for (const l of w.leds) { add(kab, l.cab, l.len); if (!l.seg.dir && l.seg.m !== 'wall') g16[l.s > 1.5 ? 20 : 16] += l.seg.plan * l.cnt; }
   for (const l of w.lows) { add(lowm, 'c_' + l.cab, l.len); if (!l.seg.dir && l.seg.m !== 'wall') g16[16] += l.seg.plan * l.cnt; }
-  const eqw = new Map(), M_ = Eq.main(p); for (const e of w.eq) { add(eqw, 'c_1x' + Eq.upS(e.pt), e.len); const on = e.items.filter(x => x.on); for (const x of on) add(eqw, 'c_1x' + x.s, x.len); add(W, 'w_kup', 1); add(W, 'w_eq', on.length); add(M, 'm_kup', 1); boxes++; add(M, 'm_clamp', on.filter(x => x.clamp).length); add(M, 'm_lug', 2 * on.length + 2); }
+  const eqw = new Map(), M_ = Eq.main(p); for (const e of w.eq) { add(eqw, 'c_1x' + Eq.upS(e.pt), e.len); const on = e.items.filter(x => x.on); for (const x of on) add(eqw, 'c_1x' + x.s, x.len); const n = sum(on, x => x.n); add(W, 'w_kup', 1); add(W, 'w_eq', n); add(M, 'm_kup', 1); boxes++; add(M, 'm_clamp', on.filter(x => x.clamp).length); add(M, 'm_lug', 2 * n + 2); }
   if (M_.on) { const on = M_.items.filter(x => x.on); for (const x of on) add(eqw, 'c_1x' + x.s, x.len); add(eqw, 'c_1x' + M_.pen, M_.ground.len); add(W, 'w_gzsh', 1); add(W, 'w_eq', on.length + 1); add(M, 'm_gzsh', 1); add(M, 'm_clamp', on.filter(x => x.clamp).length); add(M, 'm_lug', 2 * on.length + 2); }
-  for (const e of w.eq) if (e.seg && e.seg.m !== 'wall') g16[16] += e.seg.plan;
+  for (const e of w.eq) for (const s of [e.seg, ...e.segs]) if (s && !s.dir && s.m !== 'wall') g16[16] += s.plan;
   const inS = SECT.find(x => PAIR[x] >= c.panel.main) || 25; if (w.panel) add(kab, cabKey(S_.ph === 3 ? 5 : 3, inS), S_.inLen);
   const k = 1 + S_.reserve / 100, total = sum([...kab.values()]) + sum([...lowm.values()]) + sum([...eqw.values()]);
   for (const [id, q] of [...kab].sort((a, b) => { const [n1, s1] = a[0].slice(2).split('x').map(Number), [n2, s2] = b[0].slice(2).split('x').map(Number); return n1 - n2 || s1 - s2; })) add(M, id, Math.ceil(q * k));
   for (const [id, q] of [...lowm, ...eqw]) add(M, id, Math.ceil(q * k));
-  if (S_.gofra) { let all = 0; for (const d in g16) if (g16[d]) { add(M, 'm_g' + d, Math.ceil(g16[d] * k)); all += g16[d]; } add(M, 'm_clip', Math.ceil(all * 2)); }
+  const all = sum(Object.values(g16)); if (S_.gofra) { for (const d in g16) if (g16[d]) add(M, 'm_g' + d, Math.ceil(g16[d] * k)); add(M, 'm_clip', Math.ceil(all * 2)); } else if (S_.skob) add(M, 'm_skob', Math.ceil(all * 2)); // без гофры кабель держат скобы, тоже через полметра
   for (const pt of p.pts) {
     const t = PT[pt.type], n = Obj.posts(pt), via = VIA[pt.type]; if (t.cat === 'mark') continue;
-    if (isSock(pt)) { add(W, 'w_sock', n); if (pt.type === 'sockf') add(M, 'm_sockf', 1); else { add(M, t.ip ? 'm_sockw' : 'm_sock', n); boxes += n; clamps += 3 * n; } }
+    if (t.lead) { add(W, 'w_sock', 1); add(M, 'm_kout', 1); boxes++; clamps += 3; }
+    else if (isSock(pt)) { add(W, 'w_sock', n); if (t.face) add(M, `m_${pt.type}${n}`, 1); else if (pt.type === 'sockf') add(M, 'm_sockf', 1); else { add(M, t.ip ? 'm_sockw' : 'm_sock', n); boxes += n; clamps += 3 * n; } }
     else if (pt.type === 'mst') { add(W, t.wk, 1); add(M, 'm_sw1', 1); boxes++; }
     else if (isSw(pt)) { add(W, t.wk, 1); add(M, btn.has(pt.id) || pt.type === 'btn' ? 'm_btn' + n : ['sw', 'swp', 'swx'].includes(pt.type) ? 'm_' + pt.type + n : pt.type === 'dim' ? 'm_dim' : 'm_mot', 1); if (t.wall) { boxes++; clamps += 3 + n; } }
     else if (isBell(pt)) { add(W, t.wk, 1); add(M, 'm_' + pt.type, 1); if (pt.type === 'bbtn') { boxes++; clamps += 2; } }
     else if (pt.type === 'kup') continue; // коробка посчитана вместе с проводами уравнивания
-    else if (pt.type === 'led') add(W, 'w_led', pt.len || t.len);
+    else if (pt.type === 'led') { add(W, 'w_led', pt.len || t.len); if (pt.drv) { const d = Led.drive(Obj.kw(pt) * 1000); add(W, 'w_psu', d.n); add(M, 'm_psu' + d.w, d.n); } }
     else if (pt.type === 'warm') { add(W, 'w_warm', pt.area || t.area); add(M, 'm_therm', 1); boxes++; }
     else if (t.cat === 'low') { add(W, 'w_low', n); if (pt.type === 'net' || pt.type === 'tv') { add(M, 'm_' + pt.type, n); boxes += n; } }
     else if (pt.type === 'lowp') { add(W, 'w_lowp', 1); add(M, 'x_lowp', 1); }
     else if (t.wk) { add(W, t.wk, 1); if (via) { add(M, via, 1); boxes++; clamps += 3; if (via === 'm_sock') add(M, 'm_fr1', 1); } }
   }
   for (const f of Frames.of(p)) if (f.pts.length > 1 || f.pts[0].type !== 'warm') add(M, 'm_fr' + f.n, 1); // у терморегулятора рамка своя
-  const jb = w.boxes.length; add(M, loop ? 'm_boxd' : 'm_box', boxes); add(M, 'm_jbox', jb); add(M, 'm_wago', loop ? clamps : clamps - 0 + jb * 4);
+  const jb = w.boxes.length; add(M, loop ? 'm_boxd' : 'm_box', boxes); add(M, 'm_jbox', jb); add(M, 'm_wago', clamps + jb * 4);
   add(W, 'w_box_' + wall, boxes); add(W, 'w_jbox', jb); add(W, 'w_cable', Math.ceil(total)); add(W, 'w_hole', w.holeN + w.slab);
   if (wall !== 'gkl') { add(W, 'w_chase_' + wall, Math.ceil(w.chase)); add(M, 'm_gips', Math.ceil((boxes * 0.15 + w.chase * 1.2) / 30)); }
   if (w.panel) {

@@ -28,7 +28,7 @@ const Auto = {
     r.pts.forEach((_, i) => {
       const len = Geo.wall(r.pts, i); let L = [[0.08, len - 0.08]];
       const cut = (a, b) => { L = L.flatMap(([x, y]) => b <= x || a >= y ? [[x, y]] : [[x, a], [b, y]].filter(([m, n]) => n - m > 0.05)); };
-      for (const d of ds) if (d.wall === i && (d.o.kind !== 'win' || noWin)) { const door = d.o.kind === 'door' && d.w < 2, s = door && (d.o.flip ? d.own : !d.own), k = 0.42; cut(d.u - d.w / 2 - (door && !s ? k : 0.12), d.u + d.w / 2 + (door && s ? k : 0.12)); } // со стороны ручки место для выключателя
+      for (const d of ds) if (d.wall === i && (d.o.kind !== 'win' || noWin)) { const two = d.o.kind === 'door' && d.o.two, door = d.o.kind === 'door' && d.w < 2 || two, s = door && (d.o.flip ? d.own : !d.own), k = 0.42; cut(d.u - d.w / 2 - (door && (two || !s) ? k : 0.12), d.u + d.w / 2 + (door && (two || s) ? k : 0.12)); } // со стороны ручки место для выключателя, у двух створок с обеих сторон
       if (near) for (const t of p.pts) if (t.room === r.id && t.wall === i) cut(t.u - near, t.u + near);
       for (const [a, b] of L) if (b > a) res.push({ wall: i, a, b, len: b - a });
     });
@@ -49,6 +49,11 @@ const Auto = {
     const q = Geo.at(r.pts, d.wall, d.u); let best = null; // тесно: ближайшее к двери свободное место, в крайнем случае вплотную
     for (const g of [0.36, 0.28, 0.2]) { for (const s of Auto.spans(p, r, { near: g })) for (let u = s.a; u <= s.b; u += 0.05) { if (Auto.crowded(p, r, s.wall, u, g)) continue; const a = Geo.at(r.pts, s.wall, u), k = hyp(a.x - q.x, a.y - q.y); if (!best || k < best[0]) best = [k, s.wall, u]; } if (best) break; }
     return best ? { wall: best[1], u: best[2] } : { wall: d.wall, u: 0.1 };
+  },
+  /** Слаботочный щит: на стене электрощита, если там есть место. */
+  lowp(p, r) {
+    const pn = p.pts.find(t => t.type === 'panel'); r = r || pn && Obj.room(p, pn.room) || p.rooms.find(q => q.type === 'hall') || p.rooms[0]; if (!r) return null; const w = pn && pn.room === r.id ? pn.wall : null, L = Auto.spans(p, r), s = L.find(s => w == null || s.wall === w) || L[0]; if (!s) return null;
+    return Auto.wallPt(p, r, 'lowp', s.wall, s.wall === w ? (Math.abs(s.a - pn.u) < Math.abs(s.b - pn.u) ? s.a + 0.2 : s.b - 0.2) : s.a + 0.3);
   },
   /** Дверь, через которую в комнату входят: из коридора, иначе любая. */
   door(p, r) {
@@ -138,7 +143,7 @@ const Auto = {
         if (long >= 4) { const a = inn ? Auto.atDoor(p, r, inn) : null, first = a ? W('swp', a.wall, a.u, { n: 1 }) : Auto.switchIn(p, r, 'swp', 1), q0 = first && Obj.pos(p, first); let best = null; for (const s of Auto.spans(p, r)) for (const u of [s.a + 0.15, s.b - 0.15]) { if (u < s.a || u > s.b || Auto.crowded(p, r, s.wall, u, 0.36)) continue; const q = Geo.at(r.pts, s.wall, u), d = hyp(q.x - q0.x, q.y - q0.y); if (!best || d > best[0]) best = [d, s.wall, u]; } if (best) W('swp', best[1], best[2], { n: 1 }); }
         else { const a = inn ? Auto.atDoor(p, r, inn) : null; if (a) W('sw', a.wall, a.u, { n: 1 }); else Auto.switchIn(p, r, 'sw', 1); }
       }
-      if (on.low) { const pn = p.pts.find(t => t.type === 'panel' && t.room === r.id); if (!has('lowp')) { const s = Auto.spans(p, r).filter(s => !pn || s.wall === pn.wall)[0] || Auto.spans(p, r)[0]; if (s) { const u = pn && s.wall === pn.wall ? (Math.abs(s.a - pn.u) < Math.abs(s.b - pn.u) ? s.a + 0.2 : s.b - 0.2) : s.a + 0.3; W('lowp', s.wall, u); } } if (inn && !has('dom')) { const a = Auto.atDoor(p, r, inn, 0.2); W('dom', a.wall, a.u); } }
+      if (on.low) { if (!has('lowp')) Auto.lowp(p, r); if (inn && !has('dom')) { const a = Auto.atDoor(p, r, inn, 0.2); W('dom', a.wall, a.u); } }
       if (on.mst && !has('mst')) Auto.master(p);
       if (on.sock) Auto.sockets(p, r, Math.max(1, sockNeed(r)), 'sock', 1);
     }

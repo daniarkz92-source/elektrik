@@ -93,7 +93,8 @@ function sheet(html, on, opt = {}) {
   $('.toast')?.remove();
   const m = document.createElement('div'), was = document.activeElement; m.className = 'mask'; m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`; const box = m.firstChild;
   m.close = () => { if (!m.isConnected) return; m.remove(); if (!$('.mask')) document.body.style.overflow = ''; opt.closed?.(); was?.focus?.({ preventScroll: true }); };
-  let own = false; m.addEventListener('pointerdown', e => { own = e.target === m; }); // касание, которое открыло лист, не должно его же и закрыть
+  let own = false, down = false; m.addEventListener('pointerdown', e => { own = e.target === m; down = true; }); // касание, которое открыло лист, не должно его же и закрыть
+  for (const n of ['mousedown', 'click']) m.addEventListener(n, e => { if (e.detail && !down) { e.preventDefault(); e.stopPropagation(); } }, true); // и не должно нажать то, что появилось под пальцем
   m.addEventListener('click', e => { if (e.target === m) return own && m.close(); const b = e.target.closest('[data-s]'); if (!b || b.disabled || b.tagName === 'INPUT') return; e.stopPropagation(); if (b.dataset.s === 'x' || !on) return m.close(); on(b.dataset.s, m.close, box, b); });
   document.body.append(m); document.body.style.overflow = 'hidden'; box.focus({ preventScroll: true }); opt.open?.(box, m.close); return m;
 }
