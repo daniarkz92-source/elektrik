@@ -9,6 +9,7 @@ const DOCS = {
   client: [tr`Заказчику`, tr`План, что будет сделано, смета с итогом`],
   master: [tr`Мастеру`, tr`Планы с размерами, трассы, щит, схема, развёртки стен`],
   shop: [tr`В магазин`, tr`Кабель, розетки и щит списком, без ваших цен`],
+  wir: [tr`Щит с проводами`, tr`Рисунок щита с номерами проводов и таблица: откуда, куда, какой`],
   label: [tr`Наклейка на щит`, tr`Список групп и полоски на автоматы в натуральный размер`],
 };
 
@@ -40,7 +41,7 @@ function newDoc(p, title, sub, o = {}) {
   d.table = (cols, rows, o = {}) => {
     const X = []; let x = DM; const rest = DW - 2 * DM - sum(cols, c => c[1] || 0); for (const c of cols) { X.push([x, c[1] || rest]); x += c[1] || rest; } const fs = o.fs || 9.6, fit = (DH - 42 - d.y - 15 - (o.keep || 0)) / rows.length; let rh = o.rh || 17.5; if (fit < rh && fit >= 13.8) rh = fit;
     const hdr = () => { cols.forEach((c, i) => d.T(c[0], c[2] === 'r' ? X[i][0] + X[i][1] - 3 : X[i][0] + 2, d.y + 7, 8, DC.mut, c[2] === 'r' ? 'right' : 'left', 700)); d.y += 15; d.line(d.y, DM, DW - DM, '#AEB7BF', .8); }; d.need(50); hdr();
-    for (const r of rows) { if (d.need(rh)) hdr(); if (r.length === 1) { d.T(r[0], DM + 2, d.y + rh * .62, 9.6, DC.pri, 'left', 800); d.y += rh; d.line(d.y); continue; } r.forEach((v, i) => { if (v == null || v === '') return; if (typeof v === 'function') return v(X[i][0], d.y, X[i][1], rh); const w = o.bold === i ? 800 : 600, s = d.cut(String(v), X[i][1] - 5, fs, w); d.T(s, cols[i][2] === 'r' ? X[i][0] + X[i][1] - 3 : X[i][0] + 2, d.y + rh * .54, fs, DC.ink, cols[i][2] === 'r' ? 'right' : 'left', w); }); d.y += rh; d.line(d.y); }
+    for (const r of rows) { if (d.need(r.length === 1 ? rh * 2 : rh)) hdr(); if (r.length === 1) { d.T(r[0], DM + 2, d.y + rh * .62, 9.6, DC.pri, 'left', 800); d.y += rh; d.line(d.y); continue; } r.forEach((v, i) => { if (v == null || v === '') return; if (typeof v === 'function') return v(X[i][0], d.y, X[i][1], rh); const w = o.bold === i ? 800 : 600, m = X[i][1] - 5, l = o.fit ? d.W(String(v), fs, w) : 0, z = l > m ? Math.max(fs * .7, fs * m / l * .995) : fs, s = d.cut(String(v), m, z, w); d.T(s, cols[i][2] === 'r' ? X[i][0] + X[i][1] - 3 : X[i][0] + 2, d.y + rh * .54, z, DC.ink, cols[i][2] === 'r' ? 'right' : 'left', w); }); d.y += rh; d.line(d.y); }
     d.y += 6;
   };
   d.box = (x, y, w, h, t, v) => { g.fillStyle = DC.soft; rr(g, x, y, w, h, 8); g.fill(); d.T(t, x + 10, y + 13, 8.5, DC.mut); d.T(d.cut(v, w - 16, 15, 800), x + 10, y + 30, 15, DC.ink, 'left', 800); };
@@ -98,6 +99,7 @@ const DOCF = {
       const lt = p.pts.filter(t => t.type === 'led').map(t => { const D = Led.drive(Obj.kw(t) * 1000), k = c.w.leds.find(x => x.pt === t), one = Led.one(t); return [upper1((Obj.room(p, t.room) || { t: tr`Без комнаты` }).t), tr`${num(Led.len(t))} м, ${num(rnd(Obj.kw(t) * 1000, 1))} Вт` + (one ? `, ${t.ver ? (t.to === 1 ? tr`питание сверху` : tr`питание снизу`) : t.to === 1 ? tr`питание слева` : tr`питание справа`}` : ''), t.drv ? `${D.n > 1 ? D.n + ' × ' : ''}${D.w} ${tr`Вт`}, ${t.drv === 'low' ? tr`слаботочный щит` : tr`у ленты`}` : '—', k ? tr`${k.cnt > 1 ? k.cnt + ' × ' : ''}${cabTxt(2, k.s)}, ${Math.ceil(k.len)} м` : '—']; });
       if (lt.length) { d.h(tr`Светодиодные ленты`, tr`${LEDV} В, блок питания с запасом 25 %`); d.table([[tr`Комната`, 96], [tr`Лента`, 0], [tr`Блок питания`, 134], [tr`Кабель ${LEDV} В`, 88, 'r']], lt); }
       if (P_.master) d.para(tr`Кнопка «Всё выключить» отключает группы ${c.groups.filter(x => !x.keep).map(x => x.no).join(', ')}. Всегда включены: ${c.groups.filter(x => x.keep).map(x => x.no).join(', ') || tr`нет таких`}.${P_.ph3 ? ` ${tr`Через контактор идут только фазы, ноль ведите мимо него.`}` : ''}`, DM, DW - 2 * DM, 9.5, DC.ink, 600);
+      if (c.groups.length) docWired(d, p, c);
       // схема режется по строкам, если не входит на лист
       d.page(); d.h(tr`Однолинейная схема`); const R = schemeRows(p, c), H = schemeSize(p, c), q = clamp((DH - 50 - d.y) / H, 0.62, 0.92), SW = W / q, tops = [0]; let yy = 40; for (const r of R) { yy += r.h; tops.push(yy); } let from = 0; while (from < H - 11) { const room = (DH - 46 - d.y) / q; let to = H; if (H - from > room) to = tops.filter(t => t <= from + room).pop(); if (!(to > from)) break; g.save(); g.beginPath(); g.rect(DM - 4, d.y, W + 8, (to - from) * q); g.clip(); g.translate(DM, d.y - from * q); g.scale(q, q); drawScheme(g, SW, p, c, PAL.light); g.restore(); d.y += (to - from) * q + 8; from = to; if (from < H - 11) { d.page(); } }
     }
@@ -110,6 +112,7 @@ const DOCF = {
     }
     return d;
   },
+  wir(p, c) { const d = newDoc(p, tr`Щит с проводами`, docSub(p)); d.n = 0; d.pages.length = 0; if (c.w.panel && c.groups.length) docWired(d, p, c); return d; },
   shop(p, c) {
     const d = newDoc(p, tr`Материалы для электрики`, docSub(p)), g = d.g; d.para(tr`Кабель уже с запасом ${num(p.set.reserve)} %. Колонки «Цена» и «Сумма» оставлены для продавца.`, DM, DW - 2 * DM); d.y += 4;
     d.table([['', 20], [tr`Наименование`, 0], [tr`Количество`, 80, 'r'], [tr`Цена`, 80, 'r'], [tr`Сумма`, 90, 'r']], twoList(c.est.mat.filter(x => !x.off && x.q > 0)).flatMap(([, t, l]) => { return l.length ? [[t], ...l.map(x => [(a, y) => { g.strokeStyle = '#8A95A2'; g.lineWidth = .9; rr(g, a + 2, y + 4, 10, 10, 2.5); g.stroke(); }, x.t, `${num(x.q)} ${x.u}`, '', ''])] : []; }), { rh: 19, fs: 10.2, bold: 2 }); return d;
@@ -143,8 +146,8 @@ async function docPages(p, k) { const t = k.split(':')[0], d = PAPER[t] ? drawPa
 
 /** Что отправить: выбор документа. */
 function docSheet(p) {
-  const ln = k => `<button class="ln tap" data-s="${k}"><span class="ic">${{ pics: I.cam, client: I.person, master: I.plan, shop: I.cart, label: I.tag, deal: I.sign, act: I.tick, hid: I.wire, warr: I.shield }[k]}</span><span class="f1"><b>${DOCS[k][0]}</b><br><span class="sm">${DOCS[k][1]}</span></span></button>`, box = (t, L) => `<div class="col"><span class="sm b" style="padding-top:4px">${t}</span>${L.map(ln).join('')}</div>`;
-  sheet(`${shHead(tr`Готовые документы`)}${box(tr`Проект и смета`, ['client', 'master', 'shop', 'label', ...(p.photos.length ? ['pics'] : [])])}${box(tr`На подпись`, Object.keys(PAPERS))}`, (k, close) => { close(); go({ t: 'doc', id: p.id, k }); });
+  const ln = k => `<button class="ln tap" data-s="${k}"><span class="ic">${{ pics: I.cam, client: I.person, master: I.plan, wir: I.bolt, shop: I.cart, label: I.tag, deal: I.sign, act: I.tick, hid: I.wire, warr: I.shield }[k]}</span><span class="f1"><b>${DOCS[k][0]}</b><br><span class="sm">${DOCS[k][1]}</span></span></button>`, box = (t, L) => `<div class="col"><span class="sm b" style="padding-top:4px">${t}</span>${L.map(ln).join('')}</div>`;
+  sheet(`${shHead(tr`Готовые документы`)}${box(tr`Проект и смета`, ['client', 'master', ...(calc(p).w.panel && calc(p).groups.length ? ['wir'] : []), 'shop', 'label', ...(p.photos.length ? ['pics'] : [])])}${box(tr`На подпись`, Object.keys(PAPERS))}`, (k, close) => { close(); go({ t: 'doc', id: p.id, k }); });
 }
 A.docOpen = b => go({ t: 'doc', id: cur().id, k: b.dataset.k });
 let docC = null; // собранные листы: { key, pages }
@@ -155,7 +158,7 @@ VIEWS.doc = s => {
   Promise.all(['500', '600', '700', '800'].map(w => document.fonts.load(`${w} 12px Manrope`, tr`Аа1₸×²—`).catch(() => { }))).then(() => setTimeout(async () => { if (cur() !== s) return; try { const pages = await docPages(p, s.k); if (cur() !== s) return; docC = { key, pages }; show(); } catch (e) { console.error(e); mn.innerHTML = `<div class="card empty"><b>${tr`Не удалось собрать документ`}</b><span class="sm">${tr`Откройте план и проверьте, что комнаты и щит на месте.`}</span></div>`; } }, 30));
 };
 A.docSave = async () => {
-  const p = cp(), k = cur().k.split(':')[0], n = PAPERS[k] ? PAPERS[k][2] : { pics: 'foto-provodki', client: 'smeta', master: 'listy-mastera', shop: 'materialy', label: 'nakleika-na-shchit' }[k];
+  const p = cp(), k = cur().k.split(':')[0], n = PAPERS[k] ? PAPERS[k][2] : { pics: 'foto-provodki', client: 'smeta', master: 'listy-mastera', wir: 'shchit-s-provodami', shop: 'materialy', label: 'nakleika-na-shchit' }[k];
   if (k === 'deal' && !p.doc.date) { const D = paperData(p); p.doc.date = D.date; p.doc.no = D.no; touch(p); docC.key = ''; } // номер и дата договора больше не меняются: на них ссылаются акты
   saveFile(`${n}-${stamp()}.pdf`, buildPdf(docC.pages), tr`PDF готов`);
 };

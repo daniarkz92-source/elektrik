@@ -240,10 +240,10 @@ function drawPlan(g, w, h, p, f, V, o = {}) {
   for (const e of lay) { e.way = e.pt.way || (Led.one(e.pt) ? Led.way(p, e.pt) : null); if (e.way && !(o.hide && o.hide(e.pt))) { g.globalAlpha = dim(e) ? .25 : 1; drawWay(g, p, e.pt, V, o.sel === e.pt.id ? pal.sel : pal.c(ptCat(e.pt)), pal, k, e.way); g.globalAlpha = 1; } }
   for (const e of lay) if ((e.lead || e.box) && !(o.hide && o.hide(e.pt))) { g.globalAlpha = dim(e) ? .2 : 1; const col = pal.c(ptCat(e.pt)); g.strokeStyle = col; g.lineWidth = 1; if (e.lead) { const a = g.globalAlpha; g.globalAlpha = a * .6; trace(g, e.lead, false); g.stroke(); g.globalAlpha = a; } if (e.box && k > .6) { const [a, , b] = e.box, x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); rr(g, x, y, Math.abs(a.x - b.x), Math.abs(a.y - b.y), 3 * k); g.fillStyle = pal.halo; g.fill(); const q = g.globalAlpha; g.globalAlpha = q * .5; g.stroke(); g.globalAlpha = q; } g.globalAlpha = 1; }
   for (const e of lay) {
-    const t = e.pt, on = o.sel === t.id; if (o.hide && o.hide(t)) continue; g.globalAlpha = dim(e) ? .25 : 1;
+    const t = e.pt, on = o.sel === t.id, dead = o.dead && o.dead.has(t.id); if (o.hide && o.hide(t)) continue; g.globalAlpha = dim(e) ? .25 : 1;
     if (on) { g.beginPath(); g.arc(e.cx, e.cy, 17 * k, 0, 7); g.fillStyle = pal.selbg; g.fill(); g.strokeStyle = pal.sel; g.lineWidth = 2; g.stroke(); }
-    drawPt(g, e, V, k, on ? pal.sel : pal.c(ptCat(t)), pal);
-    if (o.nums && c && !dim(e)) { const G_ = c.byPt.get(t.id); if (G_ && !isLamp(t) || G_ && t.type === 'lamp') { const r = (e.wall ? 13 : 13) * k, x = e.cx + (e.wall ? Math.cos(e.ang) * r : r * .9), y = e.cy + (e.wall ? Math.sin(e.ang) * r : r * .9); txt(g, String(G_.no), x, y, 9.5 * Math.max(.9, k), pal.c(grpCat(G_)), { halo: pal.halo, w: 800 }); } }
+    drawPt(g, e, V, k, on ? pal.sel : dead ? pal.mark : pal.c(ptCat(t)), pal);
+    if (o.nums && c && !dim(e)) { const G_ = c.byPt.get(t.id); if (G_ && !isLamp(t) || G_ && t.type === 'lamp') { const r = (e.wall ? 13 : 13) * k, x = e.cx + (e.wall ? Math.cos(e.ang) * r : r * .9), y = e.cy + (e.wall ? Math.sin(e.ang) * r : r * .9); txt(g, String(G_.no), x, y, 9.5 * Math.max(.9, k), dead ? pal.mark : pal.c(grpCat(G_)), { halo: pal.halo, w: 800 }); } }
     g.globalAlpha = 1;
   }
   return lay;

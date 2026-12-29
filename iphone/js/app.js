@@ -71,7 +71,7 @@ const themeBtn = () => `<button class="ib" data-a="theme" aria-label="${isDark()
 let paints = []; // рисование холстов после вставки разметки
 const paint = f => paints.push(f);
 function render() {
-  applyTheme(); paints = []; const s = cur(); document.body.classList.toggle('planmode', !!s && (s.t === 'plan' || s.t === 'marks' || s.t === 'scan' && !!s.k && s.k !== 'page')); document.body.classList.toggle('hashero', !!s && s.t === 'obj');
+  applyTheme(); paints = []; const s = cur(); document.body.classList.toggle('planmode', !!s && (s.t === 'plan' || s.t === 'marks' || s.t === 'wir' || s.t === 'scan' && !!s.k && s.k !== 'page')); document.body.classList.toggle('hashero', !!s && s.t === 'obj');
   if (s && s.id && !proj(s.id)) { stack.pop(); return render(); }
   if (s) VIEWS[s.t](s); else VIEWS['tab_' + tab]();
   tb.innerHTML = [['obj', tr`Объекты`, I.home], ['sch', tr`Схемы`, I.sch], ['calc', tr`Расчёты`, I.calc], ['price', tr`Цены`, I.tag]].map(([k, t, ic]) => `<button data-a="tab" data-k="${k}" class="${tab === k ? 'on' : ''}"${tab === k ? ' aria-current="page"' : ''}>${ic}${t}</button>`).join('');
